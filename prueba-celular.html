@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Prueba del celular · GDB</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0f12; color: #e8e8e8; font: 17px/1.45 system-ui, -apple-system, Roboto, sans-serif; padding: 14px 14px 60px; }
+  h1 { font-size: 21px; margin: 4px 0 10px; }
+  .card { background: #171a1f; border: 1px solid #262b33; border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+  .meta { color: #9aa3ad; font-size: 14px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 14px 16px; margin: 4px 0; width: 100%; background: #2a3039; color: #fff; }
+  button.acc { background: #f08a3c; color: #111; }
+  button:disabled { opacity: .45; }
+  .fila { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #222730; }
+  .fila:last-child { border-bottom: 0; }
+  .ok { color: #5fd38a; } .no { color: #ff6b6b; } .esp { color: #e6c35c; }
+  .barra { height: 14px; background: #222730; border-radius: 7px; overflow: hidden; margin-top: 6px; }
+  .barra > div { height: 100%; width: 0; background: #5fd38a; transition: width .1s; }
+  ol { padding-left: 22px; margin: 6px 0; } li { margin: 6px 0; }
+  #negro { position: fixed; inset: 0; background: #000; display: none; z-index: 9; }
+  #negro span { position: absolute; bottom: 30px; width: 100%; text-align: center; color: #222; font-size: 13px; }
+  code { font-size: 13px; word-break: break-all; color: #c9d1d9; }
+</style>
+</head>
+<body>
+<h1>Prueba del celular · GDB</h1>
+
+<div class="card" id="cInfo"></div>
+<div class="card" id="cPrev"></div>
+
+<div class="card">
+  <button class="acc" id="bEmp">1 · Empezar prueba</button>
+  <div class="meta">Pide permiso a los sensores y enciende un clic por segundo.</div>
+</div>
+
+<div class="card" id="cChk"></div>
+
+<div class="card">
+  <b>Qué hacer, en orden</b>
+  <ol>
+    <li>Toca «Empezar prueba» y <b>gira el celular</b> en la mano: la barra verde debe moverse.</li>
+    <li>Déjalo quieto en la mesa <b>1 minuto</b> sin tocarlo: la pantalla no debe apagarse sola.</li>
+    <li>Toca «Pantalla negra», espera 10 s y toca la pantalla para salir.</li>
+    <li><b>Apaga la pantalla</b> con el botón de encendido, cuenta 10 s y vuelve. Fíjate si seguías oyendo los clics.</li>
+    <li><b>Cierra la pestaña</b> (o Chrome) y vuelve a abrir este mismo archivo: arriba debe decir que encontró datos guardados.</li>
+    <li>Toca «Descargar resultados» (no hace falta volver a empezar: el archivo incluye lo de antes de cerrar) y busca el archivo en Descargas.</li>
+  </ol>
+  <button id="bNegro" disabled>3 · Pantalla negra</button>
+  <button id="bClic" disabled>Clic: encendido</button>
+  <label class="meta" style="display:block;margin:8px 0 2px">En el paso 4, ¿seguías oyendo los clics con la pantalla apagada?</label>
+  <div style="display:flex;gap:8px"><button id="bOyeSi" style="flex:1">Sí</button><button id="bOyeNo" style="flex:1">No</button></div>
+  <button class="acc" id="bDesc">6 · Descargar resultados</button>
+  <div class="meta" id="mDesc"></div>
+</div>
+
+<div id="negro"><span>toca para salir</span></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const R = {                          // todo lo que se guarda en el archivo de resultados
+  version: '1', abierto: new Date().toISOString(), url: location.protocol + '//' + (location.host || '') + location.pathname,
+  protocolo: location.protocol, seguro: window.isSecureContext, ua: navigator.userAgent, modelo: null,
+  apis: { gyro: 'Gyroscope' in window, motion: 'DeviceMotionEvent' in window, wakeLock: !!(navigator.wakeLock), idb: !!window.indexedDB, audio: !!(window.AudioContext || window.webkitAudioContext) },
+  gyro: { estado: 'sin probar', hz: null, error: null }, motion: { estado: 'sin probar', hz: null, rotacion: null },
+  wake: { estado: 'sin probar', liberado: 0, error: null }, persist: null, almacen: { previo: null, ok: null, error: null },
+  audio: { estado: 'sin probar', clics: 0 }, ocultos: [], negro: [], oyoClicsApagada: null, descargas: 0
+};
+const S = { ini: 0, gN: 0, mN: 0, gHid: 0, mHid: 0, oculto: false, tOcul: 0, ultG: 0, ultM: 0, maxGapG: 0, maxGapM: 0, mag: 0, segG: [], segM: [] };
+let ctx = null, clic = true, db = null, wl = null;
+
+/* ---------- información ---------- */
+function pintarInfo() {
+  $('cInfo').innerHTML = '<b>Este celular y esta página</b>'
+    + fila('Abierta como', R.protocolo === 'file:' ? 'archivo (file:)' : R.protocolo === 'content:' ? 'archivo (content:)' : R.protocolo)
+    + fila('Página segura', R.seguro ? '<span class="ok">sí</span>' : '<span class="no">no</span>')
+    + fila('Modelo', R.modelo || '—')
+    + '<div class="meta"><code>' + esc(R.url) + '</code></div>';
+}
+function fila(a, b) { return '<div class="fila"><span>' + a + '</span><span>' + b + '</span></div>'; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
+  navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']).then(v => { R.modelo = (v.model || 'sin nombre') + (v.platformVersion ? ' · Android ' + v.platformVersion : ''); pintarInfo(); }).catch(() => {});
+pintarInfo();
+
+/* ---------- guardado interno (IndexedDB) ---------- */
+function abrirDB() {
+  return new Promise((res, rej) => {
+    const q = indexedDB.open('gdb-prueba-celular', 1);
+    q.onupgradeneeded = () => { q.result.createObjectStore('seg', { keyPath: 't' }); q.result.createObjectStore('meta'); };
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
+}
+function tx(store, modo, fn) {
+  return new Promise((res, rej) => { const t = db.transaction(store, modo); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
+}
+async function leerPrevio() {
+  try {
+    db = await abrirDB();
+    const n = await tx('seg', 'readonly', s => s.count());
+    const ult = await tx('meta', 'readonly', s => s.get('ultimo'));
+    const sesiones = (await tx('meta', 'readonly', s => s.get('aperturas'))) || 0;
+    await tx('meta', 'readwrite', s => s.put(sesiones + 1, 'aperturas'));
+    R.almacen.previo = { segundos: n, ultimo: ult || null, aperturas: sesiones };
+    R.anterior = (await tx('meta', 'readonly', s => s.get('resultados'))) || null;   // la apertura anterior (antes de cerrar, paso 5)
+    R.almacen.ok = true;
+    $('cPrev').innerHTML = '<b>Datos guardados de antes</b>' + (n
+      ? '<div class="ok" style="margin-top:6px">✓ Encontré ' + n + ' segundos guardados' + (ult ? ', el último hace ' + hace(ult) : '') + '.</div><div class="meta">Esta es la apertura n.º ' + (sesiones + 1) + ' de este archivo. Si ves esto después del paso 5, el guardado sobrevive a cerrar.</div>'
+      : '<div class="meta" style="margin-top:6px">Nada guardado todavía (normal la primera vez).</div>')
+      + '<button id="bBorrar" style="margin-top:8px">Borrar datos de prueba</button>';
+    $('bBorrar').onclick = async () => { await tx('seg', 'readwrite', s => s.clear()); await tx('meta', 'readwrite', s => s.clear()); location.reload(); };
+  } catch (e) {
+    R.almacen.ok = false; R.almacen.error = String(e && e.message || e);
+    $('cPrev').innerHTML = '<b>Datos guardados de antes</b><div class="no">✗ El guardado interno no funciona aquí: ' + esc(R.almacen.error) + '</div>';
+  }
+}
+function hace(ms) { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'; }
+leerPrevio();
+
+let ultG = 0, ultM = 0;
+function guardarCopia() {   // la foto de los resultados: cada segundo y en cada cambio, para que sobreviva a cerrar
+  if (!db || !S.ini) return Promise.resolve();
+  const copia = JSON.parse(JSON.stringify(Object.assign({}, R, { anterior: undefined })));
+  return tx('meta', 'readwrite', s => s.put(copia, 'resultados')).catch(() => {});
+}
+async function guardarSegundo() {
+  if (!db) return;
+  const t = Date.now(), g = S.gN - ultG, m = S.mN - ultM; ultG = S.gN; ultM = S.mN;
+  S.segG.push(g); S.segM.push(m); if (S.segG.length > 10) { S.segG.shift(); S.segM.shift(); }
+  R.gyro.hz = R.gyro.estado === 'iniciado' ? hz(S.segG) : R.gyro.hz; R.motion.hz = R.motion.estado === 'iniciado' ? hz(S.segM) : R.motion.hz;
+  try { await tx('seg', 'readwrite', s => s.put({ t, g, m, vis: document.visibilityState })); await tx('meta', 'readwrite', s => s.put(t, 'ultimo')); await guardarCopia(); }
+  catch (e) { R.almacen.ok = false; R.almacen.error = String(e && e.message || e); }
+}
+
+/* ---------- sensores ---------- */
+function onGyro(x, y, z) {
+  const now = performance.now();
+  if (S.ultG) S.maxGapG = Math.max(S.maxGapG, now - S.ultG); S.ultG = now;
+  S.gN++; if (S.oculto) S.gHid++;
+  S.mag = Math.hypot(x, y, z);
+}
+function iniGyro() {
+  if (!('Gyroscope' in window)) { R.gyro.estado = 'no existe'; return; }
+  try {
+    const g = new Gyroscope({ frequency: 100 });
+    g.addEventListener('reading', () => onGyro(g.x, g.y, g.z));
+    g.addEventListener('error', e => { R.gyro.estado = 'error'; R.gyro.error = e.error ? e.error.name + ': ' + e.error.message : 'error'; });
+    g.start(); R.gyro.estado = 'iniciado';
+  } catch (e) { R.gyro.estado = 'error'; R.gyro.error = e.name + ': ' + e.message; }
+}
+function iniMotion() {
+  if (!('DeviceMotionEvent' in window)) { R.motion.estado = 'no existe'; return; }
+  const arranca = () => {
+    window.addEventListener('devicemotion', e => {
+      const now = performance.now();
+      if (S.ultM) S.maxGapM = Math.max(S.maxGapM, now - S.ultM); S.ultM = now;
+      S.mN++; if (S.oculto) S.mHid++;
+      const r = e.rotationRate; if (r && r.alpha != null) { R.motion.rotacion = true; if (!('Gyroscope' in window) || R.gyro.estado !== 'iniciado') S.mag = Math.hypot(r.alpha, r.beta, r.gamma) * Math.PI / 180; }
+      else if (R.motion.rotacion == null) R.motion.rotacion = false;
+    });
+    R.motion.estado = 'iniciado';
+  };
+  arranca();   // se escucha siempre; si el navegador pide permiso, se anota su respuesta aparte
+  if (typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then(p => { R.motion.permiso = p; }).catch(e => { R.motion.permiso = 'error: ' + e.message; });
+}
+
+/* ---------- pantalla encendida ---------- */
+async function pedirWake() {
+  if (!navigator.wakeLock) { R.wake.estado = 'no existe'; return; }
+  try {
+    wl = await navigator.wakeLock.request('screen'); R.wake.estado = 'activo';
+    wl.addEventListener('release', () => { R.wake.liberado++; if (R.wake.estado === 'activo') R.wake.estado = 'liberado'; });
+  } catch (e) { R.wake.estado = 'error'; R.wake.error = e.name + ': ' + e.message; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!S.ini) return;
+  if (document.visibilityState === 'hidden') { guardarCopia(); S.oculto = true; S.tOcul = Date.now(); S.gHid = 0; S.mHid = 0; S.clicsOcul = R.audio.clics; }
+  else {
+    S.oculto = false;
+    const d = { inicio: new Date(S.tOcul).toISOString(), segundos: Math.round((Date.now() - S.tOcul) / 100) / 10, lecturasGiro: S.gHid, lecturasMov: S.mHid, clics: R.audio.clics - (S.clicsOcul || 0), audio: ctx ? ctx.state : null };
+    R.ocultos.push(d);
+    if (ctx && ctx.state !== 'running') ctx.resume();
+    pedirWake();
+  }
+});
+
+/* ---------- audio ---------- */
+let proxClic = 0;
+function iniAudio() {
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    proxClic = ctx.currentTime + 0.2; R.audio.estado = ctx.state;
+    setInterval(programar, 200);
+  } catch (e) { R.audio.estado = 'error: ' + e.message; }
+}
+function programar() {
+  if (!ctx) return;
+  R.audio.estado = ctx.state;
+  while (proxClic < ctx.currentTime + 0.6) {
+    if (clic) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 1000; g.gain.setValueAtTime(0.5, proxClic); g.gain.exponentialRampToValueAtTime(0.001, proxClic + 0.05);
+      o.connect(g).connect(ctx.destination); o.start(proxClic); o.stop(proxClic + 0.06);
+      R.audio.clics++;
+    }
+    proxClic += 1;
+  }
+}
+
+/* ---------- pantalla ---------- */
+function hz(arr) { return arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0; }
+function pintarChk() {
+  const gh = hz(S.segG), mh = hz(S.segM);
+  if (S.ini) { R.gyro.hz = R.gyro.estado === 'iniciado' ? gh : null; R.motion.hz = R.motion.estado === 'iniciado' ? mh : null; }
+  const est = (ok, txt) => '<span class="' + (ok === true ? 'ok' : ok === false ? 'no' : 'esp') + '">' + txt + '</span>';
+  const giroOk = R.gyro.estado === 'iniciado' ? (gh > 20 ? true : gh > 0 ? null : false) : R.gyro.estado === 'sin probar' ? null : false;
+  const movOk = R.motion.estado === 'iniciado' ? (mh > 20 && R.motion.rotacion ? true : mh > 0 ? null : false) : R.motion.estado === 'sin probar' ? null : false;
+  const ult = R.ocultos[R.ocultos.length - 1];
+  $('cChk').innerHTML = '<b>Resultados en vivo</b>'
+    + fila('Giroscopio (sensor directo)', est(giroOk, R.gyro.estado === 'iniciado' ? gh + ' por s' : R.gyro.estado + (R.gyro.error ? ' · ' + esc(R.gyro.error) : '')))
+    + fila('Movimiento (respaldo)', est(movOk, R.motion.estado === 'iniciado' ? mh + ' por s' + (R.motion.rotacion === false ? ' · sin rotación' : '') + (R.motion.permiso && R.motion.permiso !== 'granted' ? ' · permiso: ' + esc(R.motion.permiso) : '') : R.motion.estado))
+    + '<div class="barra"><div style="width:' + Math.min(100, S.mag * 25) + '%"></div></div>'
+    + '<div class="meta">La barra sube al girar el celular.</div>'
+    + fila('Pantalla siempre encendida', est(R.wake.estado === 'activo' ? true : R.wake.estado === 'sin probar' ? null : false, R.wake.estado + (R.wake.error ? ' · ' + esc(R.wake.error) : '')))
+    + fila('Guardado interno', est(R.almacen.ok, R.almacen.ok ? 'guardando cada segundo' : R.almacen.ok === false ? 'falla' : '—'))
+    + fila('Guardado permanente', est(R.persist, R.persist == null ? '—' : R.persist ? 'concedido' : 'no concedido'))
+    + fila('Audio', est(R.audio.estado === 'running' ? true : R.audio.estado === 'sin probar' ? null : false, R.audio.estado + (R.audio.clics ? ' · ' + R.audio.clics + ' clics' : '')))
+    + fila('Pantalla apagada (paso 4)', ult ? est(ult.lecturasGiro + ult.lecturasMov > 0 ? true : false, ult.segundos + ' s apagada · ' + (ult.lecturasGiro + ult.lecturasMov) + ' lecturas en ese tiempo') : est(null, 'sin probar'))
+    + fila('Pantalla negra (paso 3)', R.negro.length ? est(R.negro[R.negro.length - 1].lecturas > 0, R.negro[R.negro.length - 1].segundos + ' s · ' + R.negro[R.negro.length - 1].lecturas + ' lecturas') : est(null, 'sin probar'));
+}
+setInterval(pintarChk, 300);
+pintarChk();
+
+/* ---------- botones ---------- */
+$('bEmp').onclick = async () => {
+  if (S.ini) return;
+  S.ini = Date.now(); R.empezo = new Date().toISOString();
+  $('bEmp').disabled = true; $('bEmp').textContent = 'Prueba en marcha';
+  $('bNegro').disabled = false; $('bClic').disabled = false;
+  iniAudio(); iniGyro(); iniMotion(); pedirWake();
+  if (navigator.storage && navigator.storage.persist) { try { R.persist = await navigator.storage.persist(); } catch (e) { R.persist = false; } }
+  setInterval(guardarSegundo, 1000);
+};
+$('bClic').onclick = () => { clic = !clic; $('bClic').textContent = 'Clic: ' + (clic ? 'encendido' : 'apagado'); };
+let negroIni = 0, negroN = 0;
+$('bNegro').onclick = () => {
+  negroIni = Date.now(); negroN = S.gN + S.mN; $('negro').style.display = 'block';
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+};
+$('negro').addEventListener('pointerdown', () => {
+  $('negro').style.display = 'none';
+  R.negro.push({ segundos: Math.round((Date.now() - negroIni) / 100) / 10, lecturas: S.gN + S.mN - negroN, wake: R.wake.estado });
+  guardarCopia();
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+});
+window.addEventListener('pagehide', () => guardarCopia());
+$('bOyeSi').onclick = () => { R.oyoClicsApagada = true; guardarCopia(); $('bOyeSi').classList.add('acc'); $('bOyeNo').classList.remove('acc'); };
+$('bOyeNo').onclick = () => { R.oyoClicsApagada = false; guardarCopia(); $('bOyeNo').classList.add('acc'); $('bOyeSi').classList.remove('acc'); };
+$('bDesc').onclick = () => {
+  R.descargas++; R.descargado = new Date().toISOString();
+  R.huecoMaxMs = { giro: Math.round(S.maxGapG), mov: Math.round(S.maxGapM) };
+  R.total = { lecturasGiro: S.gN, lecturasMov: S.mN, segundos: S.ini ? Math.round((Date.now() - S.ini) / 1000) : 0 };
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const mod = R.modelo && !/^sin nombre/.test(R.modelo) ? R.modelo.split(' ·')[0].replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  const nom = 'prueba-celular_' + (mod ? mod + '_' : '') + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '-' + p(d.getSeconds()) + '.json';
+  const url = URL.createObjectURL(new Blob([JSON.stringify(R, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  $('mDesc').textContent = 'Pedí la descarga de «' + nom + '». Búscalo en Descargas.';
+};
+</script>
+</body>
+</html>
