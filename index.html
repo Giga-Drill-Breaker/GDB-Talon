@@ -1,0 +1,1822 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>GDB talón</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0f12;--card:#171a1f;--borde:#262b33;--txt:#e8e8e8;--meta:#9aa3ad;--acc:#f08a3c;--ok:#5fd38a;--mal:#ff6b6b;--ama:#e6c35c}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+#app{padding:12px 12px 70px;max-width:560px;margin:0 auto}
+h1{font-size:22px;margin:6px 0 10px}.ver{font-size:13px;color:var(--meta);font-weight:400}
+.card{background:var(--card);border:1px solid var(--borde);border-radius:12px;padding:12px 14px;margin:10px 0}
+.card>b{display:block;margin-bottom:4px}
+.meta{color:var(--meta);font-size:15px;margin:4px 0}
+.warn{color:var(--ama);font-size:15px;margin:4px 0}.warn-card{border-color:#6b5a1f}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:13px 14px;margin:4px 0;width:100%;background:#2a3039;color:#fff;display:block;text-align:center}
+.btn.acc{background:var(--acc);color:#111}.btn.sm{padding:8px 12px;font-size:15px;width:auto;display:inline-block;margin:4px 6px 4px 0}
+.btn.danger{background:#5a1f24}.btn:disabled{opacity:.4}
+.fila3{display:flex;gap:8px;align-items:center}.fila3>.btn{flex:1}.big{font-size:24px;font-weight:700;flex:1;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{font:inherit;font-size:15px;border:1px solid var(--borde);background:#1f242b;color:var(--txt);border-radius:999px;padding:8px 12px}
+.chip.on{background:var(--acc);color:#111;border-color:var(--acc)}.chip:disabled{opacity:.7}
+.lbl{display:block;color:var(--meta);font-size:15px;margin:8px 0}
+.lbl input[type=range]{width:100%}.lbl input[type=number],textarea{width:100%;font:inherit;background:#0f1216;color:var(--txt);border:1px solid var(--borde);border-radius:8px;padding:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sem{font-weight:700;margin:4px 0}.sem.verde{color:var(--ok)}.sem.amarillo{color:var(--ama)}.sem.rojo{color:var(--mal)}
+.estado{font-size:20px;font-weight:700;text-align:center;padding:20px}
+.frase{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--borde);padding:8px 0}
+ol.meta{padding-left:20px}ol.meta li{margin:4px 0}
+#aviso{position:fixed;left:10px;right:10px;bottom:14px;background:#2a3039;color:#fff;padding:12px 14px;border-radius:10px;z-index:20;font-size:15px}
+body.v-sesion{background:#000}body.v-sesion #app{padding:0;max-width:none}
+#negro{position:fixed;inset:0;background:#000;touch-action:none;user-select:none}
+#sDatos{position:absolute;top:14px;left:0;right:0;text-align:center;color:#2b2b2b;font-size:15px;line-height:1.5}
+#sNum{position:absolute;top:40%;left:0;right:0;text-align:center;color:#333;font-size:120px;font-weight:800;opacity:0;transition:opacity .4s}
+#sNum.ver{opacity:1}
+#sHold{position:absolute;left:0;bottom:0;height:4px;width:0;background:#333}
+#sHold.on{width:100%;transition:width 3s linear}
+#sBlanco{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;border:3px solid #777}
+.sTxt{position:absolute;bottom:40px;left:0;right:0;text-align:center;color:#666;font-size:15px}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="aviso" hidden></div>
+<script>
+/* =====================================================================
+   GDB talón · v0.1 · núcleo (sin DOM, se prueba con Node). Sale del núcleo de GDB v2.5 (core21.js).
+   Cambios de talón: herramientas = piso (H1 plano, H2 inclinado, H3 muy inclinado); un solo «mundo»: las rutas son los mundos;
+   S, T, Ro y F se declaran al empezar (todas pasivas); archivos app 'GDBT' v1; Tolerancia fuera de la v0.1.
+   Mapa: Era (herramienta) → Mundo (contenido) → Ruta (variedades) → Estación.
+   Estaciones de cada ruta: prueba inicial → velocidad E4 → evaluación → W1 → W2 → W3 → Random.
+   Al final de cada mundo: volumen. Plan aprobado: dev\v2.1\plan-v2.1.md (13 nov 2026).
+   ===================================================================== */
+'use strict';
+const G = {};
+G.VERSION = 't0.1.0';
+G.DIA = 86400000;
+G.MIN = 10; G.TOPE = 120; G.PASO = 5;
+G.T2_MAX = 10;            // el 11.º tipo 2 termina la sesión (menos en Reflejo)
+G.META_ENFR = 10;         // v2.4: enfriamientos por sesión para reentrenar el reflejo
+G.usosEnfr = r => (r && r.total && r.total.enfr != null) ? r.total.enfr : Math.round(((r && r.total && r.total.ciclos) || 0) / G.CICLOS);   // v2.5: con «Se fue» se cuentan los usos
+G.CICLOS = 10;            // ciclos de respiración por enfriamiento
+G.PRUEBA_N = 10;          // pulsos de prueba después del enfriamiento
+G.PAUSA_MAX_S = 300;      // una pausa de más de 5 min termina la sesión
+G.REC_S = 300;            // después de un tipo 2: 5 min limpios → vuelve a subir 5
+G.RAMPA_S = 300;          // prueba inicial y evaluación: 5 min limpios por escalón
+G.VEL_S = 600;            // velocidad E4: 10 min limpios → +5
+G.TOL_PAUSA_S = 10;       // v2.5 Tolerancia: más de 10 s sin un toque = pausa
+G.TOL_VENT_S = 10;        // v2.5 Tolerancia: velocidad en los últimos 10 s
+G.VENT_VEL = 1800;        // velocidad: cuentan los primeros 30 min de reloj
+G.TOPE_MED = 3600;        // prueba inicial y evaluación: tope de 60 min
+G.TOPE_PAT = 3600;        // W y Random: completar el objetivo antes de 60 min
+G.OBJ_PAT_S = 1800;       // objetivo de W y Random: los pulsos de 30 min
+G.FALLOS = 3;             // velocidad: 3 sin subir cierran la estación · W/Random: 3 fallos bajan las velocidades 5
+G.VOL_INI = 2500; G.VOL_PASO = 500;
+G.volTope = h => h === 3 ? 10000 : 5000;
+
+G.ENTRADAS = ['E1', 'E2', 'E3', 'E4', 'E5'];
+G.BASE_H = { 1: 0.8, 2: 0.9, 3: 1.0 };
+G.HERR = { 1: 'H1 · piso plano', 2: 'H2 · piso inclinado', 3: 'H3 · piso muy inclinado' };
+G.VARS = [
+  { k: 'S', nom: 'Absorción', b: 0.1, pasiva: true },
+  { k: 'T', nom: 'Resistencia', b: 0.2, pasiva: true },
+  { k: 'Ro', nom: 'Rotación', b: 0.2, pasiva: true },
+  { k: 'F', nom: 'Capa', b: 0.3, pasiva: true }
+];
+G.VAR = Object.fromEntries(G.VARS.map(v => [v.k, v]));
+G.RUTAS = [[], ['S'], ['S', 'T'], ['S', 'T', 'Ro'], ['S', 'T', 'Ro', 'F']];
+G.RUTA_NOM = ['Base', 'S', 'S+T', 'S+T+Ro', 'S+T+Ro+F'];
+/* v2.2: cuatro mundos. Imagen N1 pasa a llamarse Imágenes (misma clave i1: el progreso y el historial siguen);
+   Imagen N2 y Video N4 salen del mapa. Video N3 sube a ×0.65. */
+G.MUNDOS = [{ k: 't', nom: 'las rutas', tipo: 'mov', b: 0 }];   // talón: sin contenido; las 5 rutas son los mundos
+/* v2.5: «Hoy toca». Secuencia de 7 días: Oficial → descanso → Oficial → descanso → Reflejo o Tolerancia (se turnan) → descanso → descanso.
+   Sigue a la última sesión hecha: si te saltas un día, todo se corre un día. Solo cuentan la oficial, el Reflejo y la Tolerancia. */
+G.esX = s => !!(s && s.cfg && (s.cfg.modo === 'reflejo' || s.cfg.modo === 'tolerancia'));
+G.claseToca = s => s.tipo === 'oficial' ? 'oficial' : (s.cfg && s.cfg.modo) || 'libre';
+G.molestia = (sesiones) => {
+  const S = (sesiones || []).filter(G.esV4).sort((a, b) => a.inicio < b.inicio ? 1 : -1), u = S[0];
+  if (!u) return null;
+  if (u.res && u.res.fin === 'entumecimiento') return 'entumecimiento en la última sesión';
+  if (u.final && u.final.dolor > 0) return 'dolor ' + u.final.dolor + '/10 en la última sesión';
+  return null;
+};
+G.hoyToca = (sesiones, ahora) => {
+  const L = (sesiones || []).filter(s => G.esV4(s) && (s.tipo === 'oficial' || G.esX(s))).sort((a, b) => a.inicio < b.inicio ? 1 : -1);
+  const mol = G.molestia(sesiones);
+  if (!L.length) return { toca: 'oficial', ult: null, molestia: mol };
+  const u = L[0], tipoU = G.claseToca(u);
+  let pos;
+  if (G.esX(u)) pos = 4;
+  else { let c = 0; for (const s of L) { if (s.tipo === 'oficial') c++; else break; } pos = c === 1 ? 0 : 2; }
+  const sigX = 'reflejo';   // talón v0.1: sin Tolerancia (se definirá cómo marcar los tipos sin tocar el tobillo)
+  const sig = pos === 2 ? sigX : 'oficial', gap = pos === 4 ? 3 : 2;
+  const kd = k => Date.parse(k + 'T12:00:00'), dU = G.diaKey(Date.parse(u.inicio));
+  const dias = Math.round((kd(G.diaKey(ahora || Date.now())) - kd(dU)) / 864e5);
+  const fSig = (() => { const d = new Date(Date.parse(u.inicio)); return G.diaKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + gap, 12).getTime()); })();
+  const o = { sig: sig, ult: u.inicio, tipoU: tipoU, fechaSig: fSig, molestia: mol, pos: pos };
+  if (dias <= 0) return Object.assign(o, { toca: 'hecho', hecho: tipoU });
+  if (dias < gap) return Object.assign(o, { toca: 'descanso' });
+  return Object.assign(o, { toca: sig, atraso: dias - gap });
+};
+G.CONT_MIN = [5, 10, 15, 20, 25, 30];   // sesión de contenido: minutos
+G.CONT_DESCANSO = 2;                    // días completos entre sesiones de contenido (solo avisa)
+G.contSiguiente = (sesiones, ahora) => {
+  const C = (sesiones || []).filter(s => G.esV4(s) && s.tipo === 'contenido').sort((a, b) => a.inicio < b.inicio ? 1 : -1);
+  if (!C.length) return null;
+  const u = new Date(Date.parse(C[0].inicio)), sig = new Date(u.getFullYear(), u.getMonth(), u.getDate() + G.CONT_DESCANSO + 1);
+  return { ultima: C[0].inicio, siguiente: G.diaKey(sig.getTime()), sigMs: sig.getTime(), antes: G.diaKey(ahora || Date.now()) < G.diaKey(sig.getTime()) };
+};
+G.MUNDO = Object.fromEntries(G.MUNDOS.map(m => [m.k, m]));
+G.EST = ['prueba', 'velocidad', 'eval', 'W1', 'W2', 'W3', 'R'];
+G.EST_NOM = { prueba: 'Prueba inicial', velocidad: 'Velocidad E4', eval: 'Evaluación', W1: 'W1 · 9/1', W2: 'W2 · 5/1', W3: 'W3 · 3/1', R: 'Random', VOL: 'Volumen' };
+G.W = { W1: 9, W2: 5, W3: 3 };          // pulsos en E1 antes de cada pulso en E4
+
+G.PRIO = { pulso: 0, limpio: 1, segmento: 2, enfrFin: 3, tope: 4, pausaMax: 5 };
+G.CAL_MAX = 300;          // calentamiento: máximo 5 min, sin metrónomo
+G.r1 = x => Math.round(x * 10) / 10;
+/* ---------- v2.3: palabras del metrónomo ---------- */
+G.norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/* «Down, Fluye, Nada…» → ids de la lista (se repite en bucle); los nombres que no están se avisan */
+G.palSecuencia = (texto, lista) => {
+  const ids = [], desc = [];
+  String(texto || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).forEach(x => { const w = (lista || []).find(p => G.norm(p.nom) === G.norm(x)); if (w) ids.push(w.id); else desc.push(x); });
+  return { ids: ids, desconocidas: desc };
+};
+/* dónde empieza la voz en una grabación: el primer punto por encima del 10 % del pico, 5 ms antes */
+G.palInicio = (d, sr) => {
+  let pico = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pico) pico = a; }
+  if (!(pico > 0)) return 0;
+  const thr = Math.max(0.005, pico * 0.1);
+  for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) >= thr) return Math.max(0, i / sr - 0.005);
+  return 0;
+};
+/* ---------- v2.3: marcas en el nombre ---------- */
+G.ESTRELLA = '★ ';
+G.marcasDe = nombre => {
+  const m = String(nombre).match(/^(.*?)(\.[^.]*)?$/), ext = m[2] || '';
+  let base = m[1] || '';
+  const star = /^!?★\s*/.test(base); base = base.replace(/^!?★\s*/, '');
+  const ritmo = /\s*\[ritmo\]/i.test(base), sonido = /\s*\[sonido\]/i.test(base);
+  base = base.replace(/\s*\[ritmo\]/ig, '').replace(/\s*\[sonido\]/ig, '').trim();
+  return { base: base, ext: ext, star: star, ritmo: ritmo, sonido: sonido };
+};
+G.nombreCon = (nombre, m) => { const x = G.marcasDe(nombre); return (m.star ? G.ESTRELLA : '') + x.base + (m.ritmo ? ' [ritmo]' : '') + (m.sonido ? ' [sonido]' : '') + x.ext; };
+G.r2 = x => Math.round(x * 100) / 100;
+G.clampV = v => Math.max(G.MIN, Math.min(G.TOPE, Math.round(v / G.PASO) * G.PASO));
+G.mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+G.diaKey = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+G.horaTxt = iso => new Date(Date.parse(iso)).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' });
+
+/* ---------------- Combustible ---------------- */
+G.bonoVars = act => (act || []).reduce((a, k) => a + (G.VAR[k] ? G.VAR[k].b : 0), 0);
+G.combPulso = (h, mundo, act) => (G.BASE_H[h] || 0.8) * (1 + (G.MUNDO[mundo] ? G.MUNDO[mundo].b : 0) + G.bonoVars(act));
+
+/* ---------------- patrones ---------------- */
+G.secW = w => { const L = []; for (let i = 0; i < G.W[w]; i++) L.push('E1'); L.push('E4'); return L; };
+G.elegibles = sinE5 => sinE5 ? ['E1', 'E2', 'E3', 'E4'] : ['E1', 'E2', 'E3', 'E4', 'E5'];
+/* objetivo: los pulsos que caben en 30 min al ritmo medio del patrón (redondeado a 50) */
+G.objetivo = function (pat, vel, sinE5) {
+  let ritmo;
+  if (G.W[pat]) { const L = G.secW(pat); ritmo = 60 / (L.reduce((a, e) => a + 60 / vel[e], 0) / L.length); }
+  else {
+    const L = G.elegibles(sinE5); let pt = 0, pp = 0;
+    L.forEach(e => { const w = e === 'E5' ? 70 : 40; pt += w; pp += w * vel[e]; });   // E5 dura 30–120 s; las demás 20–60 s
+    ritmo = pp / pt;
+  }
+  return Math.max(50, Math.round(ritmo * G.OBJ_PAT_S / 60 / 50) * 50);
+};
+
+/* =====================================================================
+   Motor de la sesión. El tiempo lo da quien lo usa (ms), para poder simularlo.
+   c = { tipo:'oficial'|'libre', modo:'prueba'|'velocidad'|'eval'|'patron'|'libre'|'reflejo', h, mundo, cicloS,
+         (reflejo, v2.4: libre con el ritmo fijo; el tipo 2 no lo baja y no hay tope de tipos 2)
+         vars:{S,T,Ro,F} (activas al empezar), req:['Ro','F'] (las que deben estar activas para que cuente),
+         e, r0, pre:['E1','E2','E3'] (prueba), pat:'W1'|'W2'|'W3'|'R'|'VOL', vel:{E1..E5}, obj, tope (s), sinE5, rnd }
+   ===================================================================== */
+G.Motor = class {
+  constructor(c, t0) {
+    this.c = Object.assign({ tipo: 'oficial', modo: 'libre', h: 1, mundo: null, cicloS: 12, vars: {}, req: [], e: 'E4', r0: 20, pre: [], pat: null, vel: null, obj: null, tope: null, sinE5: false }, c);
+    this.rnd = typeof this.c.rnd === 'function' ? this.c.rnd : Math.random;
+    delete this.c.rnd;
+    const m = this.c.modo;
+    this.mide = m !== 'libre' && m !== 'reflejo';
+    if (m === 'prueba' || m === 'eval') this.c.tope = this.c.tope || G.TOPE_MED;
+    if (m === 'velocidad') this.c.tope = G.VENT_VEL;
+    this.t0 = t0; this.t = t0;
+    this.vars = Object.assign({}, this.c.vars);
+    this.fase = 'run'; this.faseAnt = null;
+    this.nextBeat = t0 + 300;
+    this.limpio = 0; this.activoS = 0; this.cuentaS = 0;
+    this.enfrS = 0; this.enfrFin = null; this.ciclos = 0; this.pruebaN = 0;
+    this.enfrN = 0; this.enfrs = []; this.enfrS0 = 0; this.vueltaDesde = null;   // v2.5: usos, «Se fue» y tiempo hasta el siguiente tipo 2
+    this.pausaIni = null; this.pausas = 0; this.pausasS = 0;
+    this.n2 = 0; this.t2s = [];
+    this.pulsos = 0; this.pulsosC = 0; this.comb = 0; this.combC = null;
+    this.cerrada = false; this.med = null; this.fin = null;
+    this.ev = []; this.avisos = []; this.ritmos = [];
+    this.lastOk = null; this.sost = []; this.preRes = {}; this.etapa = 0;
+    this.ultimo = null; this.vel120 = false;
+    if (m === 'patron') {
+      this.off = 0; this.pi = 0;
+      if (G.W[this.c.pat]) { this.sec = G.secW(this.c.pat); this.e = this.sec[0]; }
+      else { this.e = null; this._segNuevo(); }
+    } else {
+      this.r = G.clampV(this.c.r0 || G.MIN); this.rObj = this.r;
+      this.e = this.c.pre.length ? this.c.pre[0] : this.c.e;
+    }
+    this.r0 = this.velAct();
+    this._marcaRitmo();
+  }
+  seg(t) { return G.r1(((t == null ? this.t : t) - this.t0) / 1000); }
+  cuenta() { return this.c.req.every(k => this.vars[k]); }
+  activas() { return G.VARS.filter(v => this.vars[v.k]).map(v => v.k); }
+  velDe(e) { return this.c.modo === 'patron' ? Math.max(G.MIN, (this.c.vel[e] || G.MIN) + this.off) : this.r; }
+  velAct() { return this.velDe(this.e); }
+  _marcaRitmo() { const v = this.velAct(), u = this.ritmos[this.ritmos.length - 1]; if (!u || u.r !== v || u.e !== this.e) this.ritmos.push({ t: this.seg(), r: v, e: this.e }); }
+  _evento(k, x) { const o = Object.assign({ t: this.seg(), k: k, r: this.velAct(), e: this.e }, x || {}); this.ev.push(o); this.avisos.push(o); }
+  _segNuevo() {
+    const L = G.elegibles(this.c.sinE5).filter(e => e !== this.e);
+    this.e = L[Math.floor(this.rnd() * L.length)];
+    this.segRest = this.e === 'E5' ? [30, 60, 120][Math.floor(this.rnd() * 3)] : 20 + this.rnd() * 40;
+  }
+  esAleatorio() { return this.c.modo === 'patron' && !G.W[this.c.pat]; }
+  /* umbral (s de tiempo limpio) del próximo evento de rampa o recuperación; null si no hay */
+  umbral() {
+    const m = this.c.modo;
+    if (m === 'patron') return this.off < 0 ? G.REC_S : null;
+    if (this.r < this.rObj) return G.REC_S;
+    if (m === 'velocidad') return this.vel120 ? null : G.VEL_S;
+    if ((m === 'prueba' || m === 'eval') && !this.cerrada) return G.RAMPA_S;
+    if (m === 'reflejo' && this.r < G.TOPE) return G.REC_S;   // v2.5: Reflejo sube 5 con 5 min limpios (no mueve el mapa)
+    return null;
+  }
+  _adv(dt) {
+    if (dt <= 0) return;
+    const s = dt / 1000;
+    if (this.fase === 'run' || this.fase === 'prueba') { this.activoS += s; if (this.cuenta()) this.cuentaS += s; }
+    if (this.fase === 'run') { if (this.cuenta()) this.limpio += s; if (this.esAleatorio()) this.segRest -= s; }
+    else if (this.fase === 'enfr') this.enfrS += s;
+    this.t += dt;
+  }
+  _proximo() {
+    const C = [];
+    if (this.fase === 'run' || this.fase === 'prueba') C.push([this.nextBeat, 'pulso']);
+    if (this.fase === 'run') {
+      const u = this.umbral();
+      if (u != null && this.cuenta()) C.push([this.t + Math.max(0, u - this.limpio) * 1000, 'limpio']);
+      if (this.esAleatorio()) C.push([this.t + Math.max(0, this.segRest) * 1000, 'segmento']);
+    }
+    if (this.mide && !this.cerrada && this.c.tope && this.fase !== 'fin') C.push([this.t0 + this.c.tope * 1000, 'tope']);
+    if (this.fase === 'enfr') C.push([this.enfrFin, 'enfrFin']);
+    if (this.fase === 'pausa') C.push([this.pausaIni + G.PAUSA_MAX_S * 1000, 'pausaMax']);
+    /* v2.1.1: si dos eventos caen en el mismo instante (±5 ms), primero los pulsos y el tiempo limpio y después el cierre.
+       El 30 nov, los 10 min limpios a 45 terminaron justo al cerrar la ventana y no se contaron. */
+    C.sort((a, b) => Math.abs(a[0] - b[0]) < 5 ? G.PRIO[a[1]] - G.PRIO[b[1]] : a[0] - b[0]);
+    return C[0] || null;
+  }
+  avanzar(ahora) {
+    const out = [];
+    let guard = 0;
+    while (this.fase !== 'fin' && guard++ < 200000) {
+      const p = this._proximo();
+      if (!p || p[0] > ahora) break;
+      this._adv(p[0] - this.t); this.t = p[0];
+      if (p[1] === 'pulso') out.push(this._pulso());
+      else if (p[1] === 'limpio') this._limpio();
+      else if (p[1] === 'segmento') { this._segNuevo(); this._marcaRitmo(); this._evento('entrada'); }
+      else if (p[1] === 'tope') this._tope();
+      else if (p[1] === 'enfrFin') this._finEnfr(null);
+      else if (p[1] === 'pausaMax') this.terminar('pausa', this.t);
+    }
+    if (this.fase !== 'fin' && ahora > this.t) this._adv(ahora - this.t);
+    return out;
+  }
+  _pulso() {
+    const b = { t: this.t, r: this.velAct(), e: this.e };
+    const cp = G.combPulso(this.c.h, this.c.mundo, this.activas());
+    this.pulsos++; this.comb += cp; this.ultimo = b;
+    if (this.cuenta() && (!this.cerrada || !this.mide)) this.pulsosC++;
+    if (this.c.modo === 'patron' && this.mide && !this.cerrada && this.c.obj && this.pulsosC >= this.c.obj) this._cerrar({ aprobado: true, motivo: 'objetivo' });
+    if (this.fase === 'prueba') { this.pruebaN++; if (this.pruebaN >= G.PRUEBA_N) { this.fase = 'run'; this.limpio = 0; this.vueltaDesde = this.activoS; this._evento('sigue'); } }
+    if (this.c.modo === 'patron' && this.sec) { this.pi++; this.e = this.sec[this.pi % this.sec.length]; }
+    this.nextBeat = this.t + 60000 / this.velAct();
+    return b;
+  }
+  _limpio() {
+    const m = this.c.modo;
+    this.limpio = 0;
+    if (m === 'patron') { this.off = Math.min(0, this.off + G.PASO); this._marcaRitmo(); this._evento('sube'); return; }
+    if (this.r < this.rObj) { this.r = Math.min(this.rObj, this.r + G.PASO); this._marcaRitmo(); this._evento('sube'); return; }
+    if (m === 'reflejo') { if (this.r >= G.TOPE) return; this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); return; }
+    if (m === 'velocidad') {
+      if (!this.cerrada && this.sost.indexOf(this.r) < 0) this.sost.push(this.r);
+      if (this.r >= G.TOPE) { this.vel120 = true; return; }
+      this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); return;
+    }
+    if ((m === 'prueba' || m === 'eval') && !this.cerrada) {
+      if (m === 'prueba' && this.etapa < this.c.pre.length) {
+        this.preRes[this.e] = 'ok'; this.etapa++;
+        this.e = this.etapa < this.c.pre.length ? this.c.pre[this.etapa] : this.c.e;
+        this._marcaRitmo(); this._evento('entrada'); return;
+      }
+      this.lastOk = this.r;
+      if (this.r >= G.TOPE) { this._cerrar({ max: this.r, motivo: '120' }); return; }
+      this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube');
+    }
+  }
+  _tope() {
+    const m = this.c.modo;
+    if (m === 'velocidad') this._cerrar({ motivo: 'ventana' });
+    else if (m === 'patron') this._cerrar({ aprobado: false, motivo: 'tope' });
+    else this._cerrar({ max: this.lastOk != null ? this.lastOk : Math.max(G.MIN, this.r - G.PASO), motivo: 'tope', sinLimpio: this.lastOk == null });
+  }
+  _cerrar(x) {
+    if (this.cerrada) return;
+    this.cerrada = true;
+    const m = this.c.modo, o = Object.assign({ seg: this.seg(), activoS: G.r1(this.activoS), cuentaS: G.r1(this.cuentaS), n2: this.n2, pulsos: this.pulsosC }, x);
+    if (m === 'velocidad') { o.best = this.sost.length ? Math.max.apply(null, this.sost) : null; o.sost = this.sost.slice(); o.arranque = this.r0; }
+    if (m === 'patron') { o.objetivo = this.c.obj; }
+    if (m === 'prueba') { o.techo = o.max; delete o.max; o.pre = Object.assign({}, this.preRes); }
+    this.med = o; this.combC = this.comb;
+    this._evento('cierre', { med: o });
+  }
+  /* ---------- acciones ---------- */
+  tipo2(ahora) {
+    this.avanzar(ahora);
+    if (this.fase !== 'run' && this.fase !== 'prueba') return false;
+    const m = this.c.modo, v = this.velAct();
+    this.n2++;
+    this.t2s.push({ t: this.seg(), act: G.r1(this.activoS), pulsos: this.pulsos, r: v, e: this.e, medido: this.mide && !this.cerrada });
+    this._evento('t2', { n: this.n2 });
+    if (this.n2 > G.T2_MAX && m !== 'reflejo') {
+      if (this.mide && !this.cerrada) {
+        if (m === 'velocidad') this._cerrar({ motivo: 't2max' });
+        else if (m === 'patron') this._cerrar({ aprobado: false, motivo: 't2max' });
+        else this._cerrar({ max: this.lastOk != null ? this.lastOk : Math.max(G.MIN, this.r - G.PASO), motivo: 't2max', sinLimpio: this.lastOk == null });
+      }
+      this.terminar('t2max', ahora); return true;
+    }
+    let preEtapa = false;
+    if (this.mide && !this.cerrada) {
+      if (m === 'prueba' && this.etapa < this.c.pre.length) {
+        preEtapa = true; this.preRes[this.e] = 't2'; this.etapa++;
+      } else if (m === 'prueba' || m === 'eval') {
+        this._cerrar({ max: this.lastOk != null ? this.lastOk : Math.max(G.MIN, this.r - G.PASO), motivo: 't2', sinLimpio: this.lastOk == null });
+      }
+    }
+    if (m === 'patron') this.off -= G.PASO;
+    else if (m !== 'reflejo') {
+      this.r = Math.max(G.MIN, this.r - G.PASO);
+      if (preEtapa) { this.rObj = this.r; this.e = this.etapa < this.c.pre.length ? this.c.pre[this.etapa] : this.c.e; }
+    }
+    this._marcaRitmo();
+    this._iniEnfr();
+    return true;
+  }
+  /* v2.5: enfriamiento. Se registra cada uso, en qué ciclo terminó y cuánto tardó en volver el tipo 2 */
+  _iniEnfr() {
+    if (this.vueltaDesde != null && this.enfrs.length) this.enfrs[this.enfrs.length - 1].vuelta = G.r1(this.activoS - this.vueltaDesde);
+    this.vueltaDesde = null;
+    this.enfrN++; this.enfrS0 = this.enfrS;
+    this.enfrs.push({ n: this.enfrN, t: this.seg(), ciclo: null, s: null, sefue: false, vuelta: null });
+    this.fase = 'enfr'; this.enfrFin = this.t + G.CICLOS * this.c.cicloS * 1000; this.ciclos += G.CICLOS; this.limpio = 0;
+  }
+  _cierraEnfr(ciclo, sefue, cortado) {
+    const u = this.enfrs[this.enfrs.length - 1]; if (!u || u.ciclo != null) return;
+    u.ciclo = ciclo; u.s = G.r1(this.enfrS - this.enfrS0); u.sefue = !!sefue; if (cortado) u.cortado = true;
+    this.ciclos -= (G.CICLOS - ciclo);
+  }
+  _finEnfr(sefue) {
+    if (sefue) { this._cierraEnfr(sefue.ciclo, true); this._evento('sefue', { ciclo: sefue.ciclo, s: this.enfrs[this.enfrs.length - 1].s }); }
+    else this._cierraEnfr(G.CICLOS, false);
+    this.fase = 'prueba'; this.pruebaN = 0; this.enfrFin = null; this.nextBeat = this.t + 600; this._evento('prueba');
+  }
+  /* v2.5: F en el enfriamiento = la sensación se fue: corta y pasa a los pulsos de prueba */
+  seFue(ahora) {
+    this.avanzar(ahora);
+    if (this.fase !== 'enfr') return false;
+    const E = this.enfrEstado();
+    this._finEnfr({ ciclo: E ? E.ciclo : 1 });
+    return true;
+  }
+  pausa(ahora) {
+    this.avanzar(ahora);
+    if (this.fase === 'fin') return false;
+    if (this.fase === 'pausa') {
+      const d = this.t - this.pausaIni; this.pausasS += d / 1000;
+      this.fase = this.faseAnt; this.faseAnt = null; this.pausaIni = null;
+      if (this.fase === 'enfr') this.enfrFin += d; else this.nextBeat = this.t + 400;
+      this._evento('reanuda'); return true;
+    }
+    this.faseAnt = this.fase; this.fase = 'pausa'; this.pausaIni = this.t; this.pausas++;
+    this._evento('pausa'); return true;
+  }
+  alternar(k, ahora) {
+    this.avanzar(ahora);
+    if (this.fase === 'fin' || !G.VAR[k] || G.VAR[k].pasiva) return false;
+    this.vars[k] = !this.vars[k];
+    this._evento('var', { v: k, on: this.vars[k], cuenta: this.cuenta() });
+    return true;
+  }
+  terminar(motivo, ahora) {
+    if (this.fase === 'fin') return;
+    if (ahora != null && ahora > this.t) this.avanzar(ahora);
+    if (this.fase === 'fin') return;
+    const enE = this.enfrEstado(); if (enE) this._cierraEnfr(enE.ciclo, false, true);
+    if (this.fase === 'pausa') { this.pausasS += (this.t - this.pausaIni) / 1000; this.pausaIni = null; }
+    this.fase = 'fin'; this.fin = motivo || 'manual';
+    this._evento('fin', { motivo: this.fin });
+  }
+  enfrEstado() {
+    if (this.fase !== 'enfr' && !(this.fase === 'pausa' && this.faseAnt === 'enfr')) return null;
+    const total = G.CICLOS * this.c.cicloS, fin = this.fase === 'pausa' ? this.enfrFin + (this.t - this.pausaIni) : this.enfrFin;
+    const resta = Math.max(0, (fin - this.t) / 1000), hecho = total - resta;
+    return { ciclo: Math.min(G.CICLOS, Math.floor(hecho / this.c.cicloS) + 1), resta: resta, enCiclo: hecho % this.c.cicloS };
+  }
+  /* segundos limpios que faltan para el próximo cambio (null si no hay o no cuenta) */
+  faltaS() { const u = this.umbral(); return (this.fase === 'run' && u != null && this.cuenta()) ? Math.max(0, u - this.limpio) : null; }
+  resultado() {
+    const m = this.c.modo;
+    if (!this.mide) return m === 'reflejo' ? 'reflejo' : 'libre';
+    if (!this.cerrada) return 'incompleta';
+    if (m === 'prueba' || m === 'eval') return 'medido';
+    if (m === 'velocidad') return this.med.best == null ? 'fallo' : (this.med.best > this.r0 ? 'sube' : 'mantiene');
+    return this.med.aprobado ? 'aprobado' : 'fallo';
+  }
+  res() {
+    return {
+      resultado: this.resultado(), fin: this.fin, med: this.med ? JSON.parse(JSON.stringify(this.med)) : null,
+      total: { seg: this.seg(), activoS: G.r1(this.activoS), cuentaS: G.r1(this.cuentaS), pulsos: this.pulsos, pulsosC: this.pulsosC, n2: this.n2, enfrS: G.r1(this.enfrS), ciclos: this.ciclos, enfr: this.enfrN, pausas: this.pausas, pausasS: G.r1(this.pausasS) },
+      enfrs: this.enfrs.map(x => Object.assign({}, x)),
+      t2s: this.t2s.slice(), comb: Math.round(this.comb), combCierre: this.combC != null ? Math.round(this.combC) : null,
+      r0: this.r0, vars: Object.assign({}, this.vars), eventos: this.ev.map(e => { const o = Object.assign({}, e); delete o.med; return o; }), ritmos: this.ritmos.slice()
+    };
+  }
+};
+
+/* v2.5: estadística de los enfriamientos de una sesión: en qué ciclo terminó cada uno y cuánto tardó en volver el tipo 2
+   (segundos con el metrónomo desde que siguió). Las sesiones anteriores a la v2.5 se leen de la línea de tiempo. */
+G.enfrStats = r => {
+  let L = [];
+  if (r && r.enfrs) L = r.enfrs.map(x => Object.assign({}, x));
+  else if (r && r.eventos) {
+    let sigue = null, pausa0 = null, pausaS = 0;
+    r.eventos.forEach(e => {
+      if (e.k === 't2' || e.k === 'enfr') { if (sigue != null && L.length) L[L.length - 1].vuelta = G.r1(e.t - sigue - pausaS); sigue = null; L.push({ n: L.length + 1, t: e.t, ciclo: G.CICLOS, sefue: false, vuelta: null }); }
+      else if (e.k === 'sigue') { sigue = e.t; pausaS = 0; }
+      else if (e.k === 'pausa') pausa0 = e.t;
+      else if (e.k === 'reanuda' && pausa0 != null) { if (sigue != null) pausaS += e.t - pausa0; pausa0 = null; }
+      else if (e.k === 'fin' && L.length && L[L.length - 1].ciclo === G.CICLOS && sigue == null && e.t - L[L.length - 1].t < G.CICLOS * 13) L[L.length - 1].cortado = true;
+    });
+  }
+  const C = L.filter(x => x.ciclo != null && !x.cortado), V = L.filter(x => x.vuelta != null);
+  const prom = (A, f) => A.length ? G.r1(A.reduce((a, x) => a + f(x), 0) / A.length) : null;
+  return { lista: L, n: L.length, sefue: L.filter(x => x.sefue).length, cicloProm: prom(C, x => x.ciclo), vueltaProm: prom(V, x => x.vuelta) };
+};
+
+/* =====================================================================
+   v2.5 · Tolerancia. Sin metrónomo: cada toque es una tecla, 1, 2 o 3, según el tipo que sientes en ese toque.
+   La barra lanza un enfriamiento (10 ciclos, F = se fue) y al terminar vuelves directo a tocar.
+   Más de 10 s sin tocar = pausa. Combustible por toque = fórmula normal × (velocidad de los últimos 10 s ÷ techo), mínimo ×1.
+   c = { tipo:'libre', modo:'tolerancia', h, mundo, cicloS, techo }
+   ===================================================================== */
+G.MotorTol = class {
+  constructor(c, t0) {
+    this.c = Object.assign({ tipo: 'libre', modo: 'tolerancia', h: 1, mundo: null, cicloS: 12, techo: 30, vars: {}, req: [] }, c);
+    this.t0 = t0; this.t = t0; this.fase = 'run'; this.faseAnt = null; this.mide = false; this.cerrada = false; this.med = null; this.fin = null;
+    this.vars = {}; this.e = null; this.n2 = 0; this.t2s = [];
+    this.toques = []; this.tipo = null; this.ultT = null; this.corte = true;   // corte: el próximo toque no suma tiempo (inicio, pausa o enfriamiento)
+    this.tiempo = { 1: 0, 2: 0, 3: 0 }; this.interv = { 1: 0, 2: 0, 3: 0 }; this.cuenta3 = { 1: 0, 2: 0, 3: 0 };
+    this.activoS = 0; this.pulsos = 0; this.comb = 0; this.velMax = 0;
+    this.hasta = { 2: null, 3: null }; this.racha = null; this.racha3 = null; this.trans = []; this.errores = []; this.pausasT = [];
+    this.enfrS = 0; this.enfrS0 = 0; this.enfrFin = null; this.ciclos = 0; this.enfrN = 0; this.enfrs = []; this.esperaVuelta = null;
+    this.pausaIni = null; this.pausas = 0; this.pausasS = 0;
+    this.ev = []; this.avisos = []; this.seg0 = 0;
+    this.base = G.combPulso(this.c.h, this.c.mundo, []);
+  }
+  seg(t) { return G.r1(((t == null ? this.t : t) - this.t0) / 1000); }
+  cuenta() { return true; }
+  activas() { return []; }
+  _evento(k, x) { const o = Object.assign({ t: this.seg(), k: k, tipo: this.tipo }, x || {}); this.ev.push(o); this.avisos.push(o); }
+  _adv(ahora) { if (ahora <= this.t) return; if (this.fase === 'enfr') this.enfrS += (ahora - this.t) / 1000; this.t = ahora; }
+  avanzar(ahora) {
+    if (this.fase === 'fin') return [];
+    if (this.fase === 'enfr' && ahora >= this.enfrFin) { this._adv(this.enfrFin); this._finEnfr(null); }
+    if (this.fase === 'pausa' && ahora - this.pausaIni >= G.PAUSA_MAX_S * 1000) { this._adv(this.pausaIni + G.PAUSA_MAX_S * 1000); this.terminar('pausa'); return []; }
+    this._adv(ahora);
+    return [];
+  }
+  /* velocidad (toques/min) en los últimos 10 s, solo con toques del tramo actual */
+  _vel(tSeg) {
+    const L = this.toques; let n = 0, prim = null;
+    for (let i = L.length - 1; i >= 0; i--) { const x = L[i]; if (x[0] < tSeg - G.TOL_VENT_S || x[0] < this.seg0) break; n++; prim = x[0]; }
+    const span = tSeg - prim;
+    return n >= 2 && span >= 1 ? Math.round((n - 1) / span * 60) : 0;
+  }
+  velAct() { return this.fase === 'run' ? this._vel(this.seg()) : 0; }
+  toque(k, ahora) {
+    this.avanzar(ahora);
+    if (this.fase !== 'run' || [1, 2, 3].indexOf(k) < 0) return false;
+    const t = this.seg(), gap = this.ultT == null ? null : t - this.ultT;
+    if (!this.corte && gap != null && gap > G.TOL_PAUSA_S) {   // más de 10 s sin tocar: pausa
+      this.pausasT.push({ t: this.ultT, s: G.r1(gap) }); this.pausas++; this.pausasS += gap; this.corte = true; this.racha = null;
+      this._evento('pausaTol', { s: G.r1(gap) });
+    }
+    if (this.corte) { this.seg0 = t; }
+    else { this.tiempo[k] += gap; this.interv[k]++; this.activoS += gap; }
+    this.toques.push([G.r2(t), k]); this.pulsos++; this.cuenta3[k]++;
+    const v = this._vel(t); if (v > this.velMax) this.velMax = v;
+    this.comb += this.base * Math.max(1, v / Math.max(G.MIN, this.c.techo || 30));
+    if (k !== this.tipo) { this.trans.push({ t: t, act: G.r1(this.activoS), de: this.tipo, a: k, v: v }); const de = this.tipo; this.tipo = k; this._evento('tipo', { de: de, a: k, v: v }); }
+    if (k >= 2) { [2, 3].forEach(j => { if (k >= j && !this.hasta[j]) this.hasta[j] = { s: G.r1(this.activoS), toques: this.pulsos, t: t, v: v }; }); }
+    if (k >= 2 && this.esperaVuelta != null) { const u = this.enfrs[this.enfrs.length - 1]; if (u) u.vuelta = G.r1(this.activoS - this.esperaVuelta); this.esperaVuelta = null; }
+    // racha en tipo 3: toques seguidos en 3, sin pausas ni enfriamientos
+    if (k === 3) {
+      if (!this.racha || this.corte) this.racha = { t: t, act0: this.activoS, n: 0 };
+      this.racha.n++; const rs = G.r1(this.activoS - this.racha.act0);
+      if (!this.racha3 || rs > this.racha3.s || (rs === this.racha3.s && this.racha.n > this.racha3.toques)) this.racha3 = { s: rs, toques: this.racha.n, t: this.racha.t, vel: rs > 0 ? Math.round((this.racha.n - 1) / rs * 60) : 0 };
+    } else this.racha = null;
+    // posible error: un toque aislado de otro tipo entre dos iguales (3, 2, 3)
+    const n = this.toques.length;
+    if (!this.corte && n >= 3 && (this.ultCorte || 0) <= n - 2) { const a = this.toques[n - 3][1], b = this.toques[n - 2][1], c = this.toques[n - 1][1]; if (a === c && b !== a) this.errores.push({ t: this.toques[n - 2][0], k: b, entre: a }); }
+    if (this.corte) this.ultCorte = n;
+    this.ultT = t; this.corte = false;
+    return true;
+  }
+  enfriar(ahora) {
+    this.avanzar(ahora);
+    if (this.fase !== 'run') return false;
+    if (this.esperaVuelta != null) this.esperaVuelta = null;
+    this.enfrN++; this.n2 = this.enfrN; this.enfrS0 = this.enfrS;
+    this.enfrs.push({ n: this.enfrN, t: this.seg(), tipo: this.tipo, ciclo: null, s: null, sefue: false, vuelta: null });
+    this.fase = 'enfr'; this.enfrFin = this.t + G.CICLOS * this.c.cicloS * 1000; this.ciclos += G.CICLOS; this.corte = true; this.racha = null;
+    this._evento('enfr', { n: this.enfrN });
+    return true;
+  }
+  _cierraEnfr(ciclo, sefue, cortado) {
+    const u = this.enfrs[this.enfrs.length - 1]; if (!u || u.ciclo != null) return;
+    u.ciclo = ciclo; u.s = G.r1(this.enfrS - this.enfrS0); u.sefue = !!sefue; if (cortado) u.cortado = true;
+    this.ciclos -= (G.CICLOS - ciclo);
+  }
+  _finEnfr(sefue) {
+    if (sefue) { this._cierraEnfr(sefue.ciclo, true); this._evento('sefue', { ciclo: sefue.ciclo, s: this.enfrs[this.enfrs.length - 1].s }); }
+    else this._cierraEnfr(G.CICLOS, false);
+    this.fase = 'run'; this.enfrFin = null; this.esperaVuelta = this.activoS; this.tipo = null;
+    this._evento('sigue');
+  }
+  seFue(ahora) { this.avanzar(ahora); if (this.fase !== 'enfr') return false; const E = this.enfrEstado(); this._finEnfr({ ciclo: E ? E.ciclo : 1 }); return true; }
+  tipo2(ahora) { return this.enfriar(ahora); }   // la barra, como en las demás sesiones
+  pausa(ahora) {
+    this.avanzar(ahora);
+    if (this.fase === 'fin') return false;
+    if (this.fase === 'pausa') {
+      const d = this.t - this.pausaIni; this.pausasS += d / 1000;
+      this.fase = this.faseAnt; this.faseAnt = null; this.pausaIni = null;
+      if (this.fase === 'enfr') this.enfrFin += d;
+      this._evento('reanuda'); return true;
+    }
+    this.faseAnt = this.fase; this.fase = 'pausa'; this.pausaIni = this.t; this.pausas++; this.corte = true; this.racha = null;
+    this._evento('pausa'); return true;
+  }
+  alternar() { return false; }
+  terminar(motivo, ahora) {
+    if (this.fase === 'fin') return;
+    if (ahora != null) this.avanzar(ahora);
+    if (this.fase === 'fin') return;
+    const E = this.enfrEstado(); if (E) this._cierraEnfr(E.ciclo, false, true);
+    if (this.fase === 'pausa') { this.pausasS += (this.t - this.pausaIni) / 1000; this.pausaIni = null; }
+    this.fase = 'fin'; this.fin = motivo || 'manual';
+    this._evento('fin', { motivo: this.fin });
+  }
+  enfrEstado() {
+    if (this.fase !== 'enfr' && !(this.fase === 'pausa' && this.faseAnt === 'enfr')) return null;
+    const total = G.CICLOS * this.c.cicloS, fin = this.fase === 'pausa' ? this.enfrFin + (this.t - this.pausaIni) : this.enfrFin;
+    const resta = Math.max(0, (fin - this.t) / 1000), hecho = total - resta;
+    return { ciclo: Math.min(G.CICLOS, Math.floor(hecho / this.c.cicloS) + 1), resta: resta, enCiclo: hecho % this.c.cicloS };
+  }
+  faltaS() { return null; }
+  resultado() { return 'tolerancia'; }
+  stats() {
+    const porTipo = {};
+    [1, 2, 3].forEach(k => { const ti = this.tiempo[k]; porTipo[k] = { toques: this.cuenta3[k], s: G.r1(ti), vel: ti > 0 ? Math.round(this.interv[k] / ti * 60) : null }; });
+    const t23 = G.r1(this.tiempo[2] + this.tiempo[3]);
+    return { porTipo: porTipo, s23: t23, hasta2: this.hasta[2], hasta3: this.hasta[3], racha3: this.racha3, velMax: this.velMax,
+      velProm: this.activoS > 0 ? Math.round((this.interv[1] + this.interv[2] + this.interv[3]) / this.activoS * 60) : null, techo: this.c.techo,
+      trans: this.trans.slice(), pausas: this.pausasT.slice(), errores: this.errores.slice(), toques: this.toques.slice() };
+  }
+  res() {
+    return {
+      resultado: 'tolerancia', fin: this.fin, med: null,
+      total: { seg: this.seg(), activoS: G.r1(this.activoS), cuentaS: G.r1(this.activoS), pulsos: this.pulsos, pulsosC: this.pulsos, n2: this.enfrN, enfrS: G.r1(this.enfrS), ciclos: this.ciclos, enfr: this.enfrN, pausas: this.pausas, pausasS: G.r1(this.pausasS) },
+      enfrs: this.enfrs.map(x => Object.assign({}, x)), t2s: [], comb: Math.round(this.comb), combCierre: null, r0: null, vars: {},
+      eventos: this.ev.map(e => Object.assign({}, e)), ritmos: [], tol: this.stats()
+    };
+  }
+};
+
+/* =====================================================================
+   Historia → estado del mapa
+   ===================================================================== */
+G.esV4 = s => !!(s && s.app === 'GDBT' && s.v === 1 && s.res && s.inicio);
+G.dfBajo = s => { const f = s.final; if (!f || f.D == null || f.F == null) return null; return f.D <= 2 && f.F <= 2; };
+G.estadoInicial = () => ({
+  h: 1, mundo: 't', ruta: 0, est: 'prueba', evalIdx: 0, maxE4Prev: null, max: {}, bajaIni: 0,
+  vel: { arranque: null, sinSubir: 0 }, pat: { fallos: 0, baja: 0 }, vol: { obj: G.VOL_INI, fallos: 0 },
+  hechas: [], mundosHechos: [], fin: false,
+  comb: 0, oficiales: 0, libres: 0, eventos: [], hist: [],
+  valv: { cong: false, motivo: '', desde: null, ultima: null }, dolorSeq: 0, dfSeq: 0, dfAlerta: false
+});
+G.ordenEval = ruta => G.RUTAS[ruta].indexOf('F') >= 0 ? ['E3', 'E2', 'E1'] : ['E5', 'E3', 'E2', 'E1'];
+G.estKey = st => st.fin ? 'fin' : ['H' + st.h, st.mundo, 'r' + st.ruta, st.est, st.est === 'eval' ? G.ordenEval(st.ruta)[st.evalIdx] : ''].join('|');
+G.mundosDisp = disp => { const L = G.MUNDOS.map(m => m.k).filter(k => !disp || disp.indexOf(k) >= 0); return L.length ? L : ['t']; };
+/* la configuración de la oficial de hoy */
+G.config = function (st) {
+  if (st.fin) return null;
+  const req = G.RUTAS[st.ruta].filter(k => !G.VAR[k].pasiva), vars = {};
+  G.RUTAS[st.ruta].forEach(k => { vars[k] = true; });
+  const base = { tipo: 'oficial', h: st.h, mundo: st.mundo, req: req, vars: vars, key: G.estKey(st) };
+  const b5 = 5 * st.bajaIni, E4 = st.max.E4;
+  switch (st.est) {
+    case 'prueba': {
+      const r0 = G.clampV((st.maxE4Prev == null ? 20 : st.maxE4Prev - 20) - b5);
+      return Object.assign(base, { modo: 'prueba', e: 'E4', pre: ['E1', 'E2', 'E3'], r0: r0 });
+    }
+    case 'velocidad': return Object.assign(base, { modo: 'velocidad', e: 'E4', r0: G.clampV(st.vel.arranque) });
+    case 'eval': {
+      const e = G.ordenEval(st.ruta)[st.evalIdx];
+      const ref = (e === 'E5' || e === 'E3') ? E4 - 20 : (e === 'E2' ? st.max.E3 - 10 : st.max.E2 - 10);
+      return Object.assign(base, { modo: 'eval', e: e, r0: G.clampV(ref - b5) });
+    }
+    case 'VOL': case 'W1': case 'W2': case 'W3': case 'R': {
+      const sinE5 = st.est === 'VOL' || G.RUTAS[st.ruta].indexOf('F') >= 0, vel = {};
+      const baja = st.est === 'VOL' ? 0 : 5 * st.pat.baja;
+      G.elegibles(sinE5).forEach(e => { vel[e] = G.clampV((st.max[e] || G.MIN) - baja); });
+      const pat = st.est;
+      return Object.assign(base, { modo: 'patron', pat: pat, vel: vel, sinE5: sinE5,
+        obj: pat === 'VOL' ? st.vol.obj : G.objetivo(pat, vel, sinE5), tope: pat === 'VOL' ? null : G.TOPE_PAT });
+    }
+  }
+  return null;
+};
+G.nombreEst = st => {
+  if (st.fin) return 'Juego completo';
+  if (st.est === 'eval') return 'Evaluación ' + G.ordenEval(st.ruta)[st.evalIdx];
+  if (st.est === 'VOL') return 'Volumen · ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos';
+  return G.EST_NOM[st.est];
+};
+G.lugar = st => st.fin ? 'Juego completo' : G.HERR[st.h] + ' · ruta ' + G.RUTA_NOM[st.ruta];
+G.motivoFallo = function (r) {
+  const M = r.med || {};
+  if (r.resultado === 'fallo' && M.motivo === 't2max') return '11 tipos 2';
+  if (r.resultado === 'fallo' && M.motivo === 'tope') return 'no completaste el objetivo en 60 min (' + M.pulsos + ' de ' + M.objetivo + ')';
+  if (r.resultado === 'fallo') return 'ningún tramo de 10 min limpios a ' + M.arranque;
+  return '';
+};
+G.reconstruir = function (sesiones, disp, ahora) {
+  ahora = ahora || Date.now();
+  const MD = G.mundosDisp(disp);
+  const S = (sesiones || []).filter(G.esV4).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
+  const st = G.estadoInicial();
+  if (MD.indexOf(st.mundo) < 0) st.mundo = MD[0];
+  const ev = (t, txt, k) => st.eventos.push({ t: t, txt: txt, k: k || '' });
+  const nuevaRuta = () => { st.est = 'prueba'; st.evalIdx = 0; st.max = {}; st.vel = { arranque: null, sinSubir: 0 }; st.pat = { fallos: 0, baja: 0 }; st.bajaIni = 0; };
+  const aEval = t => { st.est = 'eval'; st.evalIdx = 0; st.bajaIni = 0; ev(t, 'Máximo de E4: ' + st.max.E4 + '. Sigue la evaluación: ' + G.ordenEval(st.ruta).join(', ') + '.', 'estacion'); };
+  for (const s of S) {
+    if (s.tipo === 'contenido') continue;   // v2.2: no mueve el mapa ni la válvula (su dolor sí entra al semáforo)
+    const t = Date.parse(s.inicio), r = s.res;
+    st.comb += r.comb || 0;
+    // ---- válvula ----
+    const dolor = s.final && s.final.dolor != null ? s.final.dolor : 0;
+    st.dolorSeq = dolor >= 3 ? st.dolorSeq + 1 : 0;
+    const dfb = G.dfBajo(s); if (dfb === true) st.dfSeq++; else if (dfb === false) st.dfSeq = 0;
+    st.dfAlerta = st.dfSeq >= 3;
+    let nueva = null;
+    if (r.fin === 'articular') nueva = 'dolor articular';
+    else if (st.dolorSeq >= 2) nueva = 'dolor en dos sesiones seguidas';
+    else if (st.dfAlerta) nueva = 'Dureza y Flujo bajos en tres sesiones seguidas';
+    if (nueva && !st.valv.cong) {
+      if (st.valv.ultima != null && t - st.valv.ultima <= 14 * G.DIA && !st.fin) {
+        if (st.est === 'velocidad') st.vel.arranque = G.clampV(st.vel.arranque - G.PASO);
+        else if (st.est === 'VOL') st.vol.obj = Math.max(G.VOL_INI, st.vol.obj - G.VOL_PASO);
+        else if (st.est === 'prueba' || st.est === 'eval') st.bajaIni++;
+        else st.pat.baja++;
+        ev(t, 'La válvula se repitió en 14 días: ' + G.nombreEst(st) + ' baja ' + (st.est === 'VOL' ? '500 pulsos' : '5') + '.', 'retroceso');
+      }
+      st.valv = { cong: true, motivo: nueva, desde: t, ultima: t };
+      ev(t, 'Progresión congelada: ' + nueva + '.', 'congela');
+    } else if (st.valv.cong && !nueva && r.fin !== 'articular' && dolor <= 2 && !st.dfAlerta) {
+      st.valv.cong = false; st.valv.motivo = '';
+      ev(t, 'Progresión descongelada.', 'descongela');
+    }
+    if (s.tipo !== 'oficial') { st.libres++; continue; }
+    st.oficiales++;
+    const key = G.estKey(st), M = r.med || {};
+    st.hist.push({ t: t, key: key, est: st.est, ruta: st.ruta, mundo: st.mundo, h: st.h, resultado: r.resultado, med: M });
+    if (st.fin) continue;
+    if (s.ctx && s.ctx.key && s.ctx.key !== key) { ev(t, 'La sesión era de otra estación (' + s.ctx.key + '): no mueve el mapa.', 'otra'); continue; }
+    if (r.resultado === 'incompleta') { ev(t, G.nombreEst(st) + ': incompleta, no cuenta.', 'incompleta'); continue; }
+    if (st.valv.cong) { ev(t, G.nombreEst(st) + ': registrada, pero la progresión está congelada (' + st.valv.motivo + ').', 'congelada'); continue; }
+    // ---- estaciones ----
+    if (st.est === 'prueba') {
+      st.vel = { arranque: G.clampV(M.techo), sinSubir: 0 }; st.bajaIni = 0;
+      ev(t, 'Prueba inicial: techo de E4 en ' + st.vel.arranque + (M.sinLimpio ? ' (sin 5 min limpios en E4)' : '') + '. Sigue: velocidad E4.', 'medido');
+      if (st.vel.arranque >= G.TOPE) { st.max.E4 = G.TOPE; aEval(t); } else st.est = 'velocidad';
+    } else if (st.est === 'velocidad') {
+      if (r.resultado === 'sube') {
+        st.vel.arranque = M.best; st.vel.sinSubir = 0;
+        ev(t, 'Velocidad E4: sostuviste ' + M.best + ' (10 min limpios). Mañana arrancas ahí.', 'sube');
+        if (M.best >= G.TOPE) { st.max.E4 = G.TOPE; aEval(t); }
+      } else {
+        st.vel.sinSubir++;
+        ev(t, 'Velocidad E4: ' + (r.resultado === 'fallo' ? 'no pasa (' + G.motivoFallo(r) + ')' : 'mantienes ' + M.best) + ' · ' + st.vel.sinSubir + ' de ' + G.FALLOS + ' sin subir.', r.resultado);
+        if (st.vel.sinSubir >= G.FALLOS) { st.max.E4 = st.vel.arranque; aEval(t); }
+      }
+    } else if (st.est === 'eval') {
+      const O = G.ordenEval(st.ruta), e = O[st.evalIdx];
+      st.max[e] = G.clampV(M.max); st.evalIdx++; st.bajaIni = 0;
+      ev(t, 'Evaluación ' + e + ': máximo ' + st.max[e] + (M.sinLimpio ? ' (sin 5 min limpios)' : '') + '.', 'medido');
+      if (st.evalIdx >= O.length) { st.est = 'W1'; st.pat = { fallos: 0, baja: 0 }; ev(t, 'Máximos: ' + G.ENTRADAS.filter(x => st.max[x]).map(x => x + ' ' + st.max[x]).join(' · ') + '. Sigue W1.', 'estacion'); }
+    } else if (st.est === 'VOL') {
+      if (r.resultado === 'aprobado') {
+        const tope = G.volTope(st.h);
+        if (st.vol.obj >= tope) {
+          st.mundosHechos.push({ h: st.h, mundo: st.mundo, max: Object.assign({}, st.max) });
+          const i = MD.indexOf(st.mundo), sig = MD[i + 1];
+          ev(t, 'Volumen completo en ' + G.HERR[st.h] + ' (' + tope.toLocaleString('es-DO') + ' pulsos).', 'mundo');
+          if (sig) { st.maxE4Prev = st.max.E4; st.mundo = sig; st.ruta = 0; nuevaRuta(); ev(t, 'Entras al mundo ' + G.MUNDO[sig].nom + '.', 'mundo'); }
+          else if (st.h < 3) { st.h++; st.mundo = MD[0]; st.ruta = 0; st.maxE4Prev = null; nuevaRuta(); ev(t, 'Era completa. Empieza ' + G.HERR[st.h] + ': prueba inicial desde 20.', 'era'); }
+          else { st.fin = true; ev(t, 'Completaste el juego: H3 con todas las rutas.', 'fin'); }
+          st.vol = { obj: G.VOL_INI, fallos: 0 };
+        } else { st.vol.obj += G.VOL_PASO; ev(t, 'Volumen aprobado. Sigue: ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos.', 'aprobado'); }
+      } else ev(t, 'Volumen: no pasa (' + G.motivoFallo(r) + '). Se repite.', 'fallo');
+    } else {   // W1, W2, W3, R
+      if (r.resultado === 'aprobado') {
+        const L = ['W1', 'W2', 'W3', 'R'], i = L.indexOf(st.est);
+        ev(t, G.EST_NOM[st.est] + ' aprobada.', 'aprobado');
+        st.pat = { fallos: 0, baja: 0 };
+        if (i < 3) st.est = L[i + 1];
+        else {
+          st.hechas.push({ h: st.h, mundo: st.mundo, ruta: st.ruta, max: Object.assign({}, st.max) });
+          if (st.ruta < 4) { st.maxE4Prev = st.max.E4; st.ruta++; nuevaRuta(); ev(t, 'Ruta completa. Sigue la ruta ' + G.RUTA_NOM[st.ruta] + ': prueba inicial.', 'ruta'); }
+          else { st.est = 'VOL'; st.vol = { obj: G.VOL_INI, fallos: 0 }; ev(t, 'Las 5 rutas del mundo están completas. Sigue el volumen: ' + G.VOL_INI.toLocaleString('es-DO') + ' pulsos.', 'ruta'); }
+        }
+      } else {
+        st.pat.fallos++;
+        if (st.pat.fallos >= G.FALLOS) { st.pat.baja++; st.pat.fallos = 0; ev(t, G.EST_NOM[st.est] + ': tercer fallo seguido. Las velocidades bajan 5.', 'baja'); }
+        else ev(t, G.EST_NOM[st.est] + ': no pasa (' + G.motivoFallo(r) + ') · fallo ' + st.pat.fallos + ' de ' + G.FALLOS + '.', 'fallo');
+      }
+    }
+  }
+  st.cfg = G.config(st);
+  return st;
+};
+
+/* Semáforo: decide si hoy hay oficial */
+G.semaforo = function (st, sesiones, manana, ahora) {
+  ahora = ahora || Date.now();
+  const S = (sesiones || []).filter(G.esV4).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
+  const ult = S[S.length - 1];
+  const dolor = ult && ult.final && ult.final.dolor != null ? ult.final.dolor : null;
+  const deUlt = ult && ult.tipo === 'contenido' ? ' en la sesión de contenido' : ' en la última sesión';
+  const art48 = S.some(s => s.res.fin === 'articular' && ahora - Date.parse(s.inicio) <= 2 * G.DIA);
+  const rig = manana && manana.rigidez != null ? manana.rigidez : null;
+  const motivos = []; let color = 'verde';
+  if (art48) { color = 'rojo'; motivos.push('dolor articular en las últimas 48 h'); }
+  if (rig != null && rig >= 5) { color = 'rojo'; motivos.push('rigidez ' + rig + '/10'); }
+  if (dolor != null && dolor >= 5) { color = 'rojo'; motivos.push('dolor ' + dolor + '/10' + deUlt); }
+  if (color !== 'rojo') {
+    if (rig != null && rig >= 3) { color = 'amarillo'; motivos.push('rigidez ' + rig + '/10'); }
+    if (dolor != null && dolor >= 3) { color = 'amarillo'; motivos.push('dolor ' + dolor + '/10' + deUlt); }
+    if (st.dfAlerta) { color = 'amarillo'; motivos.push('Dureza y Flujo bajos en tres sesiones seguidas'); }
+  }
+  return { color: color, motivos: motivos, sinDato: rig == null };
+};
+G.oficialHoy = function (st, sesiones, sem, ahora) {
+  ahora = ahora || Date.now();
+  const hoy = G.diaKey(ahora);
+  const deHoy = (sesiones || []).filter(G.esV4).filter(s => G.diaKey(Date.parse(s.inicio)) === hoy).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
+  const of = deHoy.find(s => s.tipo === 'oficial');
+  const otras = deHoy.filter(s => s.tipo !== 'contenido');
+  if (st.fin) return { ok: false, motivo: 'Completaste el juego. Quedan las sesiones libres.' };
+  if (of) return { ok: false, motivo: 'Hoy ya hiciste la oficial (' + G.horaTxt(of.inicio) + '). La próxima, mañana.' };
+  if (otras.length) return { ok: false, motivo: 'Hoy ya hubo una sesión libre (' + G.horaTxt(otras[0].inicio) + '). La oficial va como primera sesión del día: vuelve mañana.' };
+  if (sem && sem.color === 'rojo') return { ok: false, motivo: 'Semáforo rojo: ' + sem.motivos.join(', ') + '.' };
+  return { ok: true, motivo: '' };
+};
+
+
+
+</script>
+<script>
+/* =====================================================================
+   GDB talón · movimiento (sin DOM, se prueba con Node)
+   Entra: lecturas del sensor de movimiento del celular (devicemotion): giro en °/s y aceleración con gravedad en m/s².
+   - Orientación: filtro complementario (el giro mueve la gravedad estimada; la aceleración la corrige despacio).
+   - Calibración: posición inicial y final quieto (3 s cada una) → % de posición sin deriva.
+   - Repeticiones contra el techo de la E actual, rebote (E5), rotación por repetición, pausas por zona,
+     quietud ≥ 2 s → enfriamiento, vuelta del movimiento, tiempo hasta que vuelve la amplitud, desfase con el metrónomo.
+   ===================================================================== */
+'use strict';
+const MOV = {};
+MOV.RAD = Math.PI / 180;
+MOV.dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+MOV.norma = a => Math.hypot(a[0], a[1], a[2]);
+MOV.unit = a => { const n = MOV.norma(a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+MOV.cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+MOV.r1 = x => Math.round(x * 10) / 10;
+MOV.r2 = x => Math.round(x * 100) / 100;
+MOV.media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+MOV.mediana = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+MOV.de = a => { const m = MOV.media(a); return a.length > 1 ? Math.sqrt(MOV.media(a.map(x => (x - m) ** 2))) : 0; };
+
+/* techo de cada E (% del recorrido calibrado) y su multiplicador de Combustible */
+MOV.TECHO = { E1: 30, E2: 50, E3: 80, E4: 100, E5: 100 };
+MOV.MULT_E = { E1: 0.3, E2: 0.5, E3: 0.8, E4: 1, E5: 1.1 };
+MOV.FACT = { ini: 0.05, mit: 0.15, fin: 0.2, fuera: 0 };   // pulso sin repetición, según la zona (también el enfriamiento)
+MOV.COMPLETO = 95;                                          // 95 % del techo ya cuenta como llegar
+MOV.zona = p => p == null ? 'fuera' : (p < -20 || p > 120) ? 'fuera' : p <= 15 ? 'ini' : p >= 85 ? 'fin' : 'mit';
+/* factor de una repetición: amp = % de su techo. E1–E4: llegar = ×1. E5: llegar = ×0,9 y el rebote suma 0,1 */
+MOV.factorRep = (amp, rebote, e) => {
+  if (amp < 30) return 0;
+  const lin = 0.3 + (Math.min(amp, MOV.COMPLETO) - 30) / (MOV.COMPLETO - 30) * 0.6;
+  if (e === 'E5') return MOV.r2(Math.min(1, (amp >= MOV.COMPLETO ? 0.9 : lin) + (rebote ? 0.1 : 0)));
+  return amp >= MOV.COMPLETO ? 1 : MOV.r2(lin);
+};
+/* rotación exigida (% de la calibrada) según la velocidad: 100 % hasta 20/min, baja en línea recta hasta 30 % a 120/min */
+MOV.rotExigida = v => v <= 20 ? 100 : v >= 120 ? 30 : 100 - (v - 20) / 100 * 70;
+MOV.factorRot = (rotPct, v) => { const ex = MOV.rotExigida(v); return MOV.r2(0.5 + 0.5 * Math.min(1, Math.max(0, rotPct) / ex)); };
+
+/* ---------- orientación: gravedad estimada en el marco del celular ---------- */
+MOV.Orient = class {
+  constructor(k) { this.k = k || 0.02; this.g = null; }
+  /* dt en s, w = [x, y, z] en °/s (ya sin sesgo), a = [x, y, z] aceleración con gravedad */
+  paso(dt, w, a) {
+    if (!this.g) { this.g = MOV.unit(a); return this.g; }
+    const wr = [w[0] * MOV.RAD, w[1] * MOV.RAD, w[2] * MOV.RAD], c = MOV.cruz(wr, this.g);
+    let g = [this.g[0] - c[0] * dt, this.g[1] - c[1] * dt, this.g[2] - c[2] * dt];
+    const au = MOV.unit(a), k = Math.min(1, this.k * dt * 60);   // corrección por la aceleración (~0,8 s)
+    g = [g[0] * (1 - k) + au[0] * k, g[1] * (1 - k) + au[1] * k, g[2] * (1 - k) + au[2] * k];
+    this.g = MOV.unit(g); return this.g;
+  }
+};
+/* lectura de devicemotion → { w:[x,y,z] °/s, a:[x,y,z] } (rotationRate: beta = eje x, gamma = eje y, alpha = eje z) */
+MOV.deEvento = e => {
+  const r = e.rotationRate || {}, a = e.accelerationIncludingGravity || {};
+  if (r.alpha == null || a.x == null) return null;
+  return { w: [+r.beta || 0, +r.gamma || 0, +r.alpha || 0], a: [+a.x || 0, +a.y || 0, +a.z || 0] };
+};
+
+/* ---------- calibración ---------- */
+/* quieto: [{w, a}] de la posición inicial y de la final (3 s cada una); trans: [{t, x}] lecturas del paso de una a otra
+   (para saber en qué sentido da el teléfono el giro). Da la geometría para pasar gravedad → %. */
+MOV.calibrar = function (ini, fin, trans) {
+  if (!ini.length || !fin.length) return { ok: false, motivo: 'faltan lecturas' };
+  const prom = (L, k) => [0, 1, 2].map(i => MOV.media(L.map(x => x[k][i])));
+  const sesgo = prom(ini, 'w');
+  const gI = MOV.unit(prom(ini, 'a')), gF = MOV.unit(prom(fin, 'a'));
+  const ruido = MOV.de(ini.map(x => MOV.norma([x.w[0] - sesgo[0], x.w[1] - sesgo[1], x.w[2] - sesgo[2]])));
+  const c = MOV.dot(gI, gF), u0 = [gF[0] - gI[0] * c, gF[1] - gI[1] * c, gF[2] - gI[2] * c];
+  const nu = MOV.norma(u0), ang = Math.atan2(nu, c) / MOV.RAD;
+  const out = { gI: gI, gF: gF, u: nu > 1e-6 ? MOV.unit(u0) : [0, 0, 0], ang: MOV.r1(ang), sesgo: sesgo.map(MOV.r2), ruido: MOV.r2(ruido) };
+  out.signo = trans && trans.length > 10 ? MOV.signoGiro(trans, gI, gF, sesgo) : 1;
+  out.ok = ang >= 3; if (!out.ok) out.motivo = 'entre la inicial y la final casi no cambia la inclinación (' + MOV.r1(ang) + '°)';
+  return out;
+};
+/* integra solo el giro desde la inicial con los dos signos posibles: el que termina más cerca de la final es el del teléfono */
+MOV.signoGiro = function (trans, gI, gF, sesgo) {
+  const fin = sg => {
+    let g = gI.slice();
+    for (let i = 1; i < trans.length; i++) {
+      const dt = Math.min(0.25, trans[i].t - trans[i - 1].t), w = trans[i].x.w.map((v, k) => (v - sesgo[k]) * sg * MOV.RAD), c = MOV.cruz(w, g);
+      g = MOV.unit([g[0] - c[0] * dt, g[1] - c[1] * dt, g[2] - c[2] * dt]);
+    }
+    return MOV.dot(g, gF);
+  };
+  return fin(1) >= fin(-1) ? 1 : -1;
+};
+/* % de posición: ángulo recorrido desde la inicial hacia la final, sobre el ángulo calibrado */
+MOV.pos = (cal, g) => { const th = Math.atan2(MOV.dot(g, cal.u), MOV.dot(g, cal.gI)) / MOV.RAD; return th / cal.ang * 100; };
+
+/* =====================================================================
+   Detector: recibe cada lectura y devuelve eventos.
+   o = { cal, quietoS (2), umbralQ (°/s, por defecto según el ruido), rotMax (° calibrados, opcional) }
+   eventos: {k:'rep', rep} · {k:'quieto'} (quietud ≥ quietoS, ya armada) · {k:'mueve'} · {k:'pausa', pausa}
+   ===================================================================== */
+MOV.Detector = class {
+  constructor(o) {
+    this.o = Object.assign({ quietoS: 2, umbralQ: null, rotMax: null, reboteMax: 0.2, velQuieta: 25, pausaMin: 0.5, guardaHz: 30 }, o);
+    const c = this.o.cal;
+    this.umbralQ = this.o.umbralQ || Math.max(8, (c && c.ruido ? c.ruido * 4 : 0) + 4);
+    this.or = new MOV.Orient(); this.t = null;
+    this.e = 'E4'; this.techo = 100;
+    this.p = null; this.pf = []; this.wsm = 0; this.phi = 0;
+    this.est = 'espera'; this.min = null; this.cur = null;
+    this.reps = []; this.pausas = []; this.quietoDesde = null; this.armado = false; this.enQuieto = false; this.mueveDesde = null;
+    this.q = null; this.crudo = []; this.ultCrudo = -1; this.huecos = [];
+  }
+  setE(e) { this.e = e; this.techo = MOV.TECHO[e] || 100; }
+  /* t en s (reloj de la sesión), x = {w, a} */
+  agregar(t, x) {
+    const ev = [], O = this.o, cal = O.cal;
+    const dt = this.t == null ? 1 / 60 : Math.max(0.001, Math.min(0.25, t - this.t));
+    if (this.t != null && t - this.t > 0.5) this.huecos.push({ t: MOV.r1(this.t), s: MOV.r1(t - this.t) });
+    this.t = t;
+    const s = cal.sesgo, w = [x.w[0] - s[0], x.w[1] - s[1], x.w[2] - s[2]], sg = cal.signo || 1;
+    const g = this.or.paso(dt, sg === 1 ? w : [-w[0], -w[1], -w[2]], x.a), p = MOV.pos(cal, g);
+    // suavizado corto de la posición (3 lecturas) y de la velocidad angular (~0,25 s)
+    this.pf.push([t, p]); if (this.pf.length > 400) this.pf.splice(0, 200);
+    const ult = this.pf.slice(-3), ps = MOV.media(ult.map(z => z[1]));
+    this.p = ps;
+    const wm = MOV.norma(w), a = Math.min(1, dt / 0.25); this.wsm += (wm - this.wsm) * a;
+    // rotación alrededor de la vertical calibrada (filtro de paso alto de ~5 s para no derivar)
+    const wv = MOV.dot(w, cal.gI); this.phi = this.phi * (1 - Math.min(1, dt / 5)) + wv * dt;
+    // crudo a ~30 por s: [t, p, |w|, rot]
+    if (t - this.ultCrudo >= 1 / O.guardaHz - 1e-6) { this.ultCrudo = t; this.crudo.push([MOV.r2(t), MOV.r1(ps), MOV.r1(wm), MOV.r1(this.phi)]); }
+    this._reps(t, ps, ev);
+    this._quietud(t, ps, ev);
+    return ev;
+  }
+  _reps(t, p, ev) {
+    const T = this.techo, sub = Math.max(6, T * 0.45), hist = Math.max(4, T * 0.2);
+    if (this.est === 'reinicio') { if (p < Math.min(15, T * 0.5)) { this.est = 'espera'; this.min = { t, p, phi: this.phi }; } return; }
+    if (this.est === 'espera' || this.est === 'bajando') {
+      if (!this.min || p < this.min.p) this.min = { t, p, phi: this.phi };
+      if (p > sub && p > this.min.p + hist) { this.est = 'subiendo'; const f0 = this.min.phi != null ? this.min.phi : this.phi; this.cur = { t0: this.min.t, p0: this.min.p, pico: p, tp: t, phiMin: Math.min(f0, this.phi), phiMax: Math.max(f0, this.phi) }; }
+    } else if (this.est === 'subiendo') {
+      const c = this.cur;
+      if (this.phi < c.phiMin) c.phiMin = this.phi; if (this.phi > c.phiMax) c.phiMax = this.phi;
+      if (p > c.pico) { c.pico = p; c.tp = t; }
+      if (p < c.pico - Math.max(hist, (c.pico - c.p0) * 0.6)) {
+        // rebote: tiempo casi quieto alrededor del pico (velocidad de la posición < velQuieta %/s · techo/100)
+        const S = this.pf, vq = this.o.velQuieta * Math.max(0.3, T / 100);
+        let k = S.length - 1; while (k > 0 && S[k][0] > c.tp) k--;
+        const vel = i => { const i0 = Math.max(0, i - 2), i1 = Math.min(S.length - 1, i + 2); return S[i1][0] > S[i0][0] ? (S[i1][1] - S[i0][1]) / (S[i1][0] - S[i0][0]) : 0; };
+        let a = c.tp, b = c.tp;
+        for (let i = k; i >= 0 && S[i][0] >= c.t0; i--) { if (Math.abs(vel(i)) < vq) a = S[i][0]; else break; }
+        for (let i = k; i < S.length; i++) { if (Math.abs(vel(i)) < vq) b = S[i][0]; else break; }
+        const arriba = b - a, amp = Math.max(0, c.pico) / T * 100;
+        // salida: último momento antes del pico en que estaba cerca del fondo (10 % del recorrido) = el talón despega
+        const umb = c.p0 + (c.pico - c.p0) * 0.1; let ts = c.t0;
+        for (let i = k; i >= 0 && S[i][0] >= c.t0; i--) { if (S[i][1] <= umb) { ts = S[i][0]; break; } }
+        const r = { t0: MOV.r2(c.t0), ts: MOV.r2(ts), tp: MOV.r2(c.tp), t1: MOV.r2(t), e: this.e, pico: MOV.r1(c.pico), amp: MOV.r1(Math.min(amp, 999)),
+          arriba: MOV.r2(arriba), rebote: arriba < this.o.reboteMax && amp >= 85, rotDeg: MOV.r1(c.phiMax - c.phiMin) };
+        if (this.o.rotMax) r.rot = MOV.r1(r.rotDeg / this.o.rotMax * 100);
+        r.factor = MOV.factorRep(r.amp, r.rebote, this.e);
+        if (r.amp >= 30) { this.reps.push(r); ev.push({ k: 'rep', rep: r }); if (!this.armado) this.armado = true; }
+        this.est = 'bajando'; this.min = { t, p, phi: this.phi };
+      }
+    }
+  }
+  /* quieto = casi sin giro Y la posición casi no cambia en el último segundo (las repeticiones cortas de E1 giran poco) */
+  _rango(t) { const F = this.pf; let lo = Infinity, hi = -Infinity; for (let i = F.length - 1; i >= 0 && F[i][0] >= t - 1; i--) { if (F[i][1] < lo) lo = F[i][1]; if (F[i][1] > hi) hi = F[i][1]; } return hi - lo; }
+  _quietud(t, p, ev) {
+    const rg = this._rango(t), rq = Math.max(4, this.techo * 0.2);
+    const quieto = this.wsm < this.umbralQ && rg < rq;
+    if (quieto) {
+      this.mueveDesde = null;
+      if (this.quietoDesde == null) { this.quietoDesde = t; this.q = { t0: t, ps: [] }; }
+      this.q.ps.push(p); this.q.t1 = t;
+      if (this.armado && !this.enQuieto && t - this.quietoDesde >= this.o.quietoS) { this.enQuieto = true; ev.push({ k: 'quieto', t: MOV.r2(this.quietoDesde), p: MOV.r1(p) }); }
+    } else if (this.wsm > this.umbralQ * 1.5 || rg > rq * 1.5) {
+      if (this.q) { const q = this.q; this.q = null; if (q.t1 - q.t0 >= this.o.pausaMin && !this.enQuieto) { const pm = MOV.media(q.ps); const pa = { t0: MOV.r2(q.t0), s: MOV.r1(q.t1 - q.t0), p: Math.round(pm), zona: MOV.zona(pm) }; this.pausas.push(pa); ev.push({ k: 'pausa', pausa: pa }); } }
+      this.quietoDesde = null;
+      if (this.enQuieto) {
+        if (this.mueveDesde == null) this.mueveDesde = t;
+        if (t - this.mueveDesde >= 0.4) { this.enQuieto = false; this.mueveDesde = null; ev.push({ k: 'mueve', t: MOV.r2(t) }); }
+      }
+    }
+  }
+  /* al empezar un enfriamiento: lo que venga no cuenta como repetición hasta volver a la inicial */
+  enfriando() { this.est = 'reinicio'; this.cur = null; }
+};
+
+/* =====================================================================
+   Puntaje y resumen de la sesión (se calcula al final, y en vivo por pulso)
+   pulsos: [{t (s), r, e}] del metrónomo · enfrs: [{t0, t1}] (s) · base: Combustible del pulso sin movimiento (H × variedades)
+   ===================================================================== */
+MOV.puntaje = function (reps, pulsos, posEn, enfrs, base, ro) {
+  const out = { pulsos: pulsos.length, conRep: 0, sinRep: { ini: 0, mit: 0, fin: 0, fuera: 0 }, enfr: { ini: 0, mit: 0, fin: 0, fuera: 0 }, comb: 0, porE: {} };
+  let j = 0;
+  for (let i = 0; i < pulsos.length; i++) {
+    const P = pulsos[i], a = P.t, b = i + 1 < pulsos.length ? Math.min(pulsos[i + 1].t, a + 60 / P.r * 1.5) : a + 60 / P.r;
+    while (j < reps.length && reps[j].tp < a) j++;
+    let f;
+    if (j < reps.length && reps[j].tp >= a && reps[j].tp < b) {
+      const R = reps[j]; j++; out.conRep++;
+      f = R.factor * (MOV.MULT_E[P.e] || 1);
+      if (ro && R.rot != null) f *= MOV.factorRot(R.rot, P.r);
+    } else { const z = MOV.zona(posEn((a + b) / 2)); out.sinRep[z]++; f = MOV.FACT[z]; }
+    out.comb += f * base;
+    const k = P.e || '—'; out.porE[k] = (out.porE[k] || 0) + f * base;
+  }
+  // enfriamiento: pulsos virtuales al ritmo de ese momento, según la zona en que lo sostuviste
+  (enfrs || []).forEach(E => {
+    const r = E.r || 30, n = Math.floor((E.t1 - E.t0) * r / 60);
+    for (let i = 0; i < n; i++) { const z = MOV.zona(posEn(E.t0 + (i + 0.5) * 60 / r)); out.enfr[z]++; out.comb += MOV.FACT[z] * base; }
+  });
+  out.comb = Math.round(out.comb * 10) / 10;
+  Object.keys(out.porE).forEach(k => out.porE[k] = Math.round(out.porE[k] * 10) / 10);
+  return out;
+};
+/* desfase de cada repetición con el pulso más cercano (salida = el talón despega del fondo) */
+MOV.seguimiento = function (reps, pulsos) {
+  if (!reps.length || !pulsos.length) return null;
+  const T = pulsos.map(p => p.t); let j = 0; const d = [], rel = [];
+  reps.forEach(R => {
+    const ts = R.ts != null ? R.ts : R.t0;
+    while (j + 1 < T.length && Math.abs(T[j + 1] - ts) <= Math.abs(T[j] - ts)) j++;
+    const P = pulsos[j], iv = 60 / P.r, x = ts - P.t;
+    if (Math.abs(x) <= iv / 2) { d.push(x); rel.push(Math.abs(x) / iv); }
+  });
+  if (!d.length) return null;
+  return { n: d.length, desfaseMedioMs: Math.round(MOV.media(d) * 1000), absMedioMs: Math.round(MOV.media(d.map(Math.abs)) * 1000), dentro10: Math.round(rel.filter(x => x <= 0.1).length / rel.length * 100), dentro25: Math.round(rel.filter(x => x <= 0.25).length / rel.length * 100) };
+};
+/* cuánto tarda en volver la amplitud tras cada enfriamiento: 3 repeticiones seguidas ≥ 90 % del promedio de las 10 anteriores (mismo techo) */
+MOV.vueltaAmp = function (reps, enfrs) {
+  return (enfrs || []).map(E => {
+    const antes = reps.filter(r => r.tp < E.t0).slice(-10), desp = reps.filter(r => r.t0 >= E.t1);
+    if (antes.length < 3) return { t0: E.t0, vuelta: null, motivo: 'pocas repeticiones antes' };
+    const ref = MOV.media(antes.map(r => r.amp)) * 0.9; let seguidas = 0;
+    for (const r of desp) { seguidas = r.amp >= ref ? seguidas + 1 : 0; if (seguidas >= 3) return { t0: E.t0, ref: MOV.r1(ref), vuelta: MOV.r1(r.tp - E.t1) }; }
+    return { t0: E.t0, ref: MOV.r1(ref), vuelta: null, motivo: 'no volvió' };
+  });
+};
+MOV.resumen = function (reps, pausas) {
+  const amps = reps.map(r => r.amp), per = reps.slice(1).map((r, i) => r.tp - reps[i].tp).filter(x => x < 6);
+  const m = MOV.media(amps), mp = MOV.media(per);
+  return { reps: reps.length, ampMedia: m == null ? null : MOV.r1(m), ampCV: amps.length > 1 ? MOV.r1(MOV.de(amps) / m * 100) : null,
+    porMin: mp ? MOV.r1(60 / mp) : null, ritmoCV: per.length > 1 ? MOV.r1(MOV.de(per) / mp * 100) : null,
+    rebotes: reps.filter(r => r.rebote).length, rotMedia: reps.some(r => r.rot != null) ? MOV.r1(MOV.media(reps.filter(r => r.rot != null).map(r => r.rot))) : null,
+    pausas: pausas.length, pausasS: MOV.r1(pausas.reduce((a, x) => a + x.s, 0)) };
+};
+
+
+</script>
+<script>
+/* =====================================================================
+   GDB talón · interfaz del celular (Huawei P30 Lite / Motorola g84, Chrome, https)
+   Sin contenido: metrónomo, sonido de respiración, frases grabadas y el sensor de movimiento en el tobillo.
+   ===================================================================== */
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const PRUEBA = /[?&]prueba=1/.test(location.search);   // solo para las pruebas automáticas: cuentas más cortas
+const f1 = x => x == null ? '—' : (Math.round(x * 10) / 10).toLocaleString('es-DO');
+const hoyKey = () => G.diaKey(Date.now());
+const AJ_DEF = { vol: { general: 90, metro: 70, resp: 40, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, resp: true, quietoS: 2, sens: 1, verDatos: true };
+const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {} };
+let equipo = '';
+if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['model']).then(v => { equipo = v.model || ''; }).catch(() => { });
+
+/* ---------------------------- base de datos del teléfono ---------------------------- */
+const DB = {
+  db: null,
+  abrir() {
+    return new Promise((res, rej) => {
+      const q = indexedDB.open('gdb-talon', 1);
+      q.onupgradeneeded = () => { const d = q.result; ['kv', 'audio', 'crudo'].forEach(n => d.createObjectStore(n)); d.createObjectStore('ses', { keyPath: 'id' }); };
+      q.onsuccess = () => { DB.db = q.result; res(); }; q.onerror = () => rej(q.error);
+    });
+  },
+  tx(st, modo, fn) { return new Promise((res, rej) => { const t = DB.db.transaction(st, modo); const r = fn(t.objectStore(st)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); },
+  get: (st, k) => DB.tx(st, 'readonly', s => s.get(k)),
+  put: (st, v, k) => DB.tx(st, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k)),
+  del: (st, k) => DB.tx(st, 'readwrite', s => s.delete(k)),
+  todos: st => DB.tx(st, 'readonly', s => s.getAll()),
+  claves: st => DB.tx(st, 'readonly', s => s.getAllKeys()),
+  vaciar: st => DB.tx(st, 'readwrite', s => s.clear())
+};
+async function guardarAj() { try { await DB.put('kv', A.aj, 'aj'); } catch (e) { } }
+
+/* ---------------------------- avisos en pantalla ---------------------------- */
+function aviso(t, ms) { const d = $('aviso'); d.textContent = t; d.hidden = false; clearTimeout(aviso.tm); aviso.tm = setTimeout(() => { d.hidden = true; }, ms || 3500); }
+
+/* ---------------------------- audio ---------------------------- */
+const AU = {
+  ctx: null, g: {}, buf: {}, ruido: null, aireOn: false, ciclo0: null, sigFase: null, frasesEnfr: false, ocupadoHasta: 0, mudo: false,
+  iniciar() {
+    if (AU.ctx) { if (AU.ctx.state !== 'running') AU.ctx.resume(); return; }
+    const C = AU.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    AU.g.general = C.createGain(); AU.g.general.connect(C.destination);
+    ['metro', 'resp', 'frases', 'aviso'].forEach(k => { AU.g[k] = C.createGain(); AU.g[k].connect(AU.g.general); });
+    AU.vol();
+    // ruido para el sonido de aire
+    const n = C.sampleRate * 2, b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    AU.ruido = b;
+    AU.cargarAudios();
+  },
+  vol() {
+    if (!AU.ctx) return; const v = A.aj.vol, t = AU.ctx.currentTime;
+    AU.g.general.gain.setTargetAtTime(v.general / 100, t, 0.02); AU.g.metro.gain.setTargetAtTime(v.metro / 100, t, 0.02);
+    AU.g.resp.gain.setTargetAtTime(v.resp / 100 * 0.6, t, 0.02); AU.g.frases.gain.setTargetAtTime(v.frases / 100, t, 0.02); AU.g.aviso.gain.setTargetAtTime(0.8, t, 0.02);
+  },
+  async cargarAudios() {
+    if (!AU.ctx) return;
+    for (const k of Object.keys(FRASES)) {
+      const r = A.audios[k]; if (!r || !r.blob) { delete AU.buf[k]; continue; }
+      try { AU.buf[k] = await AU.ctx.decodeAudioData(await r.blob.arrayBuffer()); r.dur = AU.buf[k].duration; } catch (e) { delete AU.buf[k]; }
+    }
+  },
+  /* hora del audio para un instante de performance.now() (ms) */
+  aT: ms => AU.ctx.currentTime + (ms - performance.now()) / 1000,
+  tono(f, t, dur, canal, vol, tipo) {
+    const C = AU.ctx; if (!C) return; t = Math.max(C.currentTime, t);
+    const o = C.createOscillator(), g = C.createGain(); o.type = tipo || 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.6, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(AU.g[canal || 'aviso']); o.start(t); o.stop(t + dur + 0.02);
+  },
+  /* clic del metrónomo: el tono dice la E (agudo = recorrido corto) */
+  clic(ms, e) {
+    if (!AU.ctx || AU.mudo) return; const t = AU.aT(ms);
+    const f = { E1: 1900, E2: 1500, E3: 1150, E4: 850, E5: 850 }[e] || 1000;
+    AU.tono(f, t, 0.045, 'metro', 0.9, 'triangle');
+    if (e === 'E5') AU.tono(f * 1.5, t + 0.07, 0.04, 'metro', 0.6, 'triangle');
+  },
+  pip(n, f) { if (!AU.ctx) return; const t = AU.ctx.currentTime + 0.05; for (let i = 0; i < (n || 1); i++) AU.tono(f || 1000, t + i * 0.22, 0.12, 'aviso', 0.7); },
+  ok() { if (!AU.ctx) return; const t = AU.ctx.currentTime + 0.05; [660, 880, 1320].forEach((f, i) => AU.tono(f, t + i * 0.12, 0.18, 'aviso', 0.6)); },
+  error() { if (!AU.ctx) return; const t = AU.ctx.currentTime + 0.05; AU.tono(220, t, 0.7, 'aviso', 0.7, 'square'); },
+  alarma() { if (!AU.ctx) return; const t = AU.ctx.currentTime + 0.02; for (let i = 0; i < 6; i++) AU.tono(i % 2 ? 1400 : 1000, t + i * 0.25, 0.2, 'aviso', 0.9, 'square'); },
+  /* frase grabada; devuelve cuánto dura (s) */
+  frase(k, cuando) {
+    const b = AU.buf[k]; if (!AU.ctx || !b) return 0;
+    const s = AU.ctx.createBufferSource(); s.buffer = b; s.connect(AU.g.frases); s.start(Math.max(AU.ctx.currentTime, cuando || 0)); return b.duration;
+  },
+  /* voz del teléfono para números y la E; si no hay voz en español: pitidos */
+  decir(txt, pitidos) {
+    try {
+      if ('speechSynthesis' in window) {
+        const vs = speechSynthesis.getVoices(), v = vs.find(x => /^es/i.test(x.lang));
+        if (v) { const u = new SpeechSynthesisUtterance(txt); u.voice = v; u.lang = v.lang; u.volume = A.aj.vol.frases / 100 * A.aj.vol.general / 100; speechSynthesis.speak(u); return true; }
+      }
+    } catch (e) { }
+    if (pitidos) AU.pip(pitidos, 700);
+    return false;
+  },
+  /* ---------- respiración: sonido de aire (sube al inhalar, baja al exhalar) ---------- */
+  aireIniciar(ms0) {
+    if (!AU.ctx) return;
+    AU.aireParar();
+    const C = AU.ctx, src = C.createBufferSource(), bp = C.createBiquadFilter(), g = C.createGain();
+    src.buffer = AU.ruido; src.loop = true; bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 0.7; g.gain.value = 0.0001;
+    src.connect(bp).connect(g).connect(AU.g.resp); src.start();
+    AU.aire = { src, bp, g }; AU.aireOn = true; AU.ciclo0 = ms0 || performance.now(); AU.sigFase = null; AU.progAire();
+  },
+  aireParar() { if (AU.aire) { try { AU.aire.src.stop(); } catch (e) { } AU.aire = null; } AU.aireOn = false; },
+  /* programa el siguiente medio ciclo con anticipación (lo llama el bucle cada ~100 ms) */
+  progAire() {
+    if (!AU.aireOn || !AU.aire) return;
+    const p = A.aj.pacer, cic = (p.inh + p.exh) * 1000, ahora = performance.now();
+    const k = Math.floor((ahora - AU.ciclo0) / cic), base = AU.ciclo0 + k * cic;
+    const fases = [[base, 'i'], [base + p.inh * 1000, 'e'], [base + cic, 'i'], [base + cic + p.inh * 1000, 'e']];
+    for (const [ms, f] of fases) {
+      if (ms < ahora - 50 || ms > ahora + 600) continue;
+      const key = Math.round(ms); if (AU.sigFase != null && key <= AU.sigFase) continue;
+      AU.sigFase = key;
+      const t = AU.aT(ms), d = f === 'i' ? p.inh : p.exh, g = AU.aire.g.gain, fr = AU.aire.bp.frequency;
+      g.cancelScheduledValues(t); g.setValueAtTime(f === 'i' ? 0.05 : 0.6, t); g.linearRampToValueAtTime(f === 'i' ? 0.6 : 0.03, t + d * 0.95);
+      fr.cancelScheduledValues(t); fr.setValueAtTime(f === 'i' ? 500 : 1100, t); fr.linearRampToValueAtTime(f === 'i' ? 1100 : 450, t + d * 0.95);
+      if (AU.frasesEnfr && ms >= AU.ocupadoHasta) AU.frase(f === 'i' ? 'inhala' : 'exhala', t);
+    }
+  }
+};
+/* las grabaciones: una al entrar al enfriamiento, el anuncio del número, una al inhalar y una al exhalar */
+const FRASES = { entrada: 'Al entrar al enfriamiento', anuncio: 'Anuncio del número de enfriamientos', inhala: 'En cada inhalación (enfriamiento)', exhala: 'En cada exhalación (enfriamiento)' };
+
+/* ---------------------------- pantalla siempre encendida ---------------------------- */
+const WL = {
+  w: null,
+  async pedir() { try { if (navigator.wakeLock && document.visibilityState === 'visible') { WL.w = await navigator.wakeLock.request('screen'); } } catch (e) { WL.w = null; } },
+  soltar() { try { if (WL.w) WL.w.release(); } catch (e) { } WL.w = null; }
+};
+
+/* ---------------------------- sensor ---------------------------- */
+const SEN = {
+  fn: null, ultimo: 0, n: 0,
+  escuchar(cb) {
+    SEN.parar();
+    SEN.fn = e => { const x = MOV.deEvento(e); if (!x) return; SEN.ultimo = performance.now(); SEN.n++; cb(SEN.ultimo, x); };
+    window.addEventListener('devicemotion', SEN.fn);
+  },
+  parar() { if (SEN.fn) window.removeEventListener('devicemotion', SEN.fn); SEN.fn = null; },
+  async permiso() { try { if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch (e) { } }
+};
+
+/* ---------------------------- carpetas (sesiones y lecturas de Respiración) ---------------------------- */
+async function permisoDe(h, modo, pedir) {
+  if (!h) return false;
+  const o = { mode: modo };
+  try { if ((await h.queryPermission(o)) === 'granted') return true; if (pedir && (await h.requestPermission(o)) === 'granted') return true; } catch (e) { }
+  return false;
+}
+const DIR = {
+  async elegir() {
+    if (!window.showDirectoryPicker) return aviso('Este Chrome no deja elegir carpeta: las sesiones se descargan.');
+    try { const h = await showDirectoryPicker({ mode: 'readwrite', id: 'gdbt-sesiones' }); A.dir.h = h; await DB.put('kv', h, 'dirSes'); A.dir.ok = true; const n = await DIR.leer(); aviso('Carpeta lista: ' + h.name + (n ? ' · ' + n + ' sesiones leídas' : '')); render(); }
+    catch (e) { if (e.name !== 'AbortError') aviso('No se pudo usar la carpeta: ' + e.message); }
+  },
+  async permiso(pedir) { A.dir.ok = await permisoDe(A.dir.h, 'readwrite', pedir); return A.dir.ok; },
+  /* la carpeta manda: lo que haya ahí entra al historial (por id) */
+  async leer() {
+    if (!A.dir.h || !(await DIR.permiso(false))) return 0;
+    let n = 0;
+    for await (const [nm, h] of A.dir.h.entries()) {
+      if (h.kind !== 'file' || !/^gdbt-sesion_.*\.json$/i.test(nm)) continue;
+      try { const s = JSON.parse(await (await h.getFile()).text()); if (G.esV4(s) && !A.ses.some(x => x.id === s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { }
+    }
+    if (n) recalcular();
+    return n;
+  },
+  async escribir(nombre, texto) {
+    if (!A.dir.h || !(await DIR.permiso(true))) return false;
+    try { const f = await A.dir.h.getFileHandle(nombre, { create: true }), w = await f.createWritable(); await w.write(texto); await w.close(); return true; } catch (e) { return false; }
+  }
+};
+function descargar(nombre, texto) {
+  const u = URL.createObjectURL(new Blob([texto], { type: 'application/json' })), a = document.createElement('a');
+  a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 15000);
+}
+const LECT = {
+  async elegir() {
+    if (!window.showDirectoryPicker) return aviso('Este Chrome no deja elegir carpeta.');
+    try { const h = await showDirectoryPicker({ mode: 'read', id: 'gdbt-lecturas' }); A.lect.h = h; await DB.put('kv', h, 'lect'); const n = await LECT.leer(true); aviso(n != null ? n + ' mañana(s) leídas de Respiración.' : 'No se pudieron leer.'); render(); }
+    catch (e) { if (e.name !== 'AbortError') aviso('No se pudo usar la carpeta: ' + e.message); }
+  },
+  async leer(pedir) {
+    if (!A.lect.h || !(await permisoDe(A.lect.h, 'read', pedir))) { A.lect.ok = false; return null; }
+    A.lect.ok = true;
+    const dias = {};
+    const recorrer = async (d, prof) => {
+      for await (const [nm, h] of d.entries()) {
+        if (h.kind === 'directory') { if (prof < 2 && !/^(parciales|formato elite|no cuentan)$/i.test(nm)) await recorrer(h, prof + 1); continue; }
+        if (h.kind !== 'file' || !/^(lectura|manana)_.*\.json$/i.test(nm)) continue;
+        try { LECT.unir(dias, JSON.parse(await (await h.getFile()).text()), nm); } catch (e) { }
+      }
+    };
+    await recorrer(A.lect.h, 0);
+    A.lect.datos = { leido: new Date().toISOString(), dias: dias };
+    await DB.put('kv', A.lect.datos, 'lecturas');
+    return Object.keys(dias).length;
+  },
+  unir(dias, o, nm) {
+    if (!o || typeof o !== 'object') return;
+    const ts = +o.startTimestamp, dia = (o.gdb && /^\d{4}-\d{2}-\d{2}$/.test(o.gdb.dia || '')) ? o.gdb.dia : (ts > 0 ? G.diaKey(ts) : ((String(nm).match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || null));
+    if (!dia) return;
+    const D = dias[dia] = dias[dia] || {};
+    if (o.gdb && typeof o.gdb === 'object' && o.gdb.rigidez != null && isFinite(+o.gdb.rigidez)) {
+      const g = String(o.gdb.guardado || ''); if (!D.rigG || g > D.rigG) { D.rigidez = Math.max(0, Math.min(10, Math.round(+o.gdb.rigidez))); D.rigG = g; }
+    }
+    const M = o.metricas;
+    if (o.tipo === 'lectura' && !o.prueba && !o.no_cuenta && M && +M.rmssd > 0) {
+      const v = { ln: M.ln != null ? +M.ln : Math.log(+M.rmssd), rmssd: +M.rmssd, fc: M.fc != null ? +M.fc : null, prot: o.protocolo || 'sentado', ver: o.resultado && o.resultado.veredicto || null, ts: ts || 0 };
+      if (!D.vfc || v.ts > D.vfc.ts) D.vfc = v;
+    }
+  },
+  hoy() { const d = A.lect.datos && A.lect.datos.dias; return d ? d[hoyKey()] || null : null; },
+  /* VFC de hoy contra tus últimos 7 días del mismo protocolo (media ± 1 DE) */
+  vfcHoy() {
+    const d = A.lect.datos && A.lect.datos.dias, H = LECT.hoy(); if (!d || !H || !H.vfc) return null;
+    const prev = Object.keys(d).filter(k => k < hoyKey() && d[k].vfc && d[k].vfc.prot === H.vfc.prot).sort().slice(-7).map(k => d[k].vfc.ln);
+    const o = Object.assign({}, H.vfc, { n: prev.length });
+    if (prev.length >= 3) { const m = MOV.media(prev), s = MOV.de(prev); o.m = m; o.s = s; o.cat = H.vfc.ln > m + s ? 'encima de tu rango' : H.vfc.ln < m - s ? 'debajo de tu rango' : 'dentro de tu rango'; }
+    return o;
+  }
+};
+
+/* ---------------------------- historial y mapa ---------------------------- */
+function recalcular() { A.st = G.reconstruir(A.ses, null, Date.now()); }
+function manana() { const H = LECT.hoy(); return H && H.rigidez != null ? { rigidez: H.rigidez } : null; }
+
+/* =====================================================================
+   SESIÓN
+   ===================================================================== */
+const SES = {
+  s: null,   // { cfg, tipo, seed, inicioEpoch, base (performance.now del t=0), motor, det, cal, acts, pulsos, enfr, huecos, ... }
+  rnd(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; },
+  motorDe(cfg, seed) { return new G.Motor(Object.assign({}, cfg, { rnd: SES.rnd(seed) }), 0); },
+  rel: () => performance.now() - SES.s.base,
+  /* empieza: cfg del motor, tipo, calibración y variedades declaradas */
+  empezar(prep, cal) {
+    const seed = (Math.random() * 4294967295) >>> 0, cfg = Object.assign({}, prep.cfg, { cicloS: A.aj.pacer.inh + A.aj.pacer.exh });
+    const s = SES.s = { cfg: cfg, tipo: prep.tipo, seed: seed, inicioEpoch: Date.now(), base: performance.now(), cal: cal, acts: [], pulsos: [], huecos: [], resp: prep.resp, vars: prep.vars,
+      id: 'gdbt-' + Date.now().toString(36) + '-' + seed.toString(36).slice(0, 4), ultGuardado: 0, ocultoDesde: null, chunk: 0, crudoGuardado: 0, faseAnt: 'run', fin: false };
+    s.motor = SES.motorDe(cfg, seed);
+    s.det = SES.detector(cal);
+    SES.arrancar();
+  },
+  detector(cal) {
+    const d = new MOV.Detector({ cal: cal, quietoS: A.aj.quietoS, rotMax: cal.rotMax || null });
+    d.umbralQ *= A.aj.sens; return d;
+  },
+  arrancar() {
+    const s = SES.s;
+    A.vista = 'sesion'; render();
+    WL.pedir(); AU.iniciar();
+    if (s.resp) AU.aireIniciar(performance.now());
+    SEN.escuchar((ms, x) => SES.muestra(ms, x));
+    s.loop = setInterval(SES.bucle, 40);
+    SES.bucle();
+  },
+  muestra(ms, x) {
+    const s = SES.s; if (!s || s.fin) return;
+    const t = (ms - s.base) / 1000;
+    s.det.setE(s.motor.e || 'E4');
+    const ev = s.det.agregar(t, x);
+    for (const e of ev) {
+      if (e.k === 'quieto' && (s.motor.fase === 'run' || s.motor.fase === 'prueba')) SES.act('t2');
+      else if (e.k === 'mueve' && s.motor.fase === 'enfr') SES.act('seFue');
+    }
+  },
+  /* acciones del motor: se anotan con la hora que usó el motor, para poder reconstruirlo igual si se cierra la app */
+  act(k) {
+    const s = SES.s, m = s.motor, t = Math.max(SES.rel(), m.t);
+    let r = false;
+    if (k === 't2') r = m.tipo2(t); else if (k === 'seFue') r = m.seFue(t); else if (k === 'pausa') r = m.pausa(t); else if (k === 'terminar') { m.terminar('manual', t); r = true; }
+    if (!r) return false;
+    s.acts.push({ k: k, t: Math.round(m.t) });
+    if (k === 't2') SES.alEnfriar(); else if (k === 'seFue') SES.alSalirEnfr();
+    SES.guardarActiva(true);
+    return true;
+  },
+  alEnfriar() {
+    const s = SES.s, n = s.motor.enfrN;
+    if (s.motor.fase !== 'enfr') return;   // el 11.º tipo 2 termina la sesión
+    s.det.enfriando();
+    // frase de entrada, después el anuncio y el número; el sonido de aire empieza el ciclo desde ahora
+    const t0 = AU.ctx ? AU.ctx.currentTime + 0.05 : 0;
+    let d = AU.frase('entrada', t0); d = d ? d + 0.2 : 0;
+    const da = AU.frase('anuncio', t0 + d); d += da ? da + 0.15 : 0;
+    const tNum = performance.now() + d * 1000;
+    setTimeout(() => AU.decir(String(n), n), d * 1000);
+    AU.ocupadoHasta = tNum + 1200;
+    AU.frasesEnfr = true;
+    AU.aireIniciar(performance.now());
+    SES.flash(n);
+  },
+  alSalirEnfr() {
+    const s = SES.s; AU.frasesEnfr = false;
+    if (!s.resp) AU.aireParar(); else AU.aireIniciar(performance.now());
+    AU.pip(2, 1200);
+  },
+  flash(n) { const d = $('sNum'); if (!d) return; d.textContent = n; d.classList.add('ver'); clearTimeout(SES.flashT); SES.flashT = setTimeout(() => d.classList.remove('ver'), 4000); },
+  bucle() {
+    const s = SES.s; if (!s || s.fin) return;
+    const m = s.motor, ahora = SES.rel();
+    const P = m.avanzar(ahora + 120);   // 120 ms de anticipación para el sonido
+    for (const b of P) { s.pulsos.push({ t: Math.round(b.t) / 1000, r: b.r, e: b.e }); if (b.t >= ahora - 80) AU.clic(s.base + b.t, b.e); }
+    if (s.faseAnt === 'enfr' && m.fase === 'prueba') { AU.frasesEnfr = false; if (!s.resp) AU.aireParar(); AU.pip(2, 1200); }   // terminaron los 10 ciclos
+    s.faseAnt = m.fase;
+    while (m.avisos.length) SES.avisoMotor(m.avisos.shift());
+    AU.progAire();
+    SES.pintar();
+    if (m.fase === 'fin') { SES.cerrar(); return; }
+    if (performance.now() - s.ultGuardado > 2000) SES.guardarActiva(false);
+  },
+  avisoMotor(a) {
+    if (a.k === 'entrada') AU.decir(a.e.replace('E', 'E '), +String(a.e).slice(1));
+    else if (a.k === 'sube') { AU.tono(988, AU.ctx.currentTime + 0.05, 0.15, 'aviso', 0.5); AU.tono(1319, AU.ctx.currentTime + 0.2, 0.2, 'aviso', 0.5); }
+    else if (a.k === 'cierre') AU.ok();
+  },
+  pintar() {
+    const s = SES.s, m = s.motor, d = $('sDatos'); if (!d) return;
+    if (!A.aj.verDatos) { d.textContent = ''; return; }
+    const E = m.enfrEstado();
+    d.innerHTML = (m.fase === 'enfr' ? 'Enfriamiento ' + m.enfrN + ' · ciclo ' + (E ? E.ciclo : '') + '/10' : (m.e || '') + ' · ' + m.velAct() + '/min')
+      + '<br>' + s.det.reps.length + ' rep · ' + m.enfrN + ' enfr · ' + G.mmss(m.seg());
+  },
+  /* pantalla apagada: el sensor se detiene. Alarma, el motor se pausa y queda el hueco anotado */
+  oculto() {
+    const s = SES.s; if (!s || s.fin) return;
+    AU.alarma(); AU.mudo = true; s.ocultoDesde = SES.rel();
+    if (s.motor.fase !== 'pausa') SES.act('pausa');
+    SES.guardarActiva(true);
+  },
+  visible() {
+    const s = SES.s; if (!s || s.fin || s.ocultoDesde == null) return;
+    AU.mudo = false; AU.iniciar(); WL.pedir();
+    s.huecos.push({ t: Math.round(s.ocultoDesde / 100) / 10, s: Math.round((SES.rel() - s.ocultoDesde) / 100) / 10 });
+    s.ocultoDesde = null;
+    if (s.motor.fase === 'pausa') SES.act('pausa');
+    AU.pip(1, 900);
+  },
+  /* lo que se guarda en el teléfono para seguir si se cierra la app */
+  async guardarActiva(forzar) {
+    const s = SES.s; if (!s) return; s.ultGuardado = performance.now();
+    const o = { v: 1, id: s.id, cfg: s.cfg, tipo: s.tipo, seed: s.seed, inicioEpoch: s.inicioEpoch, cal: s.cal, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos,
+      resp: s.resp, vars: s.vars, ultimo: Math.round(SES.rel()), ultimoEpoch: Date.now(), reps: s.det.reps, pausas: s.det.pausas, chunks: s.chunk };
+    try {
+      const C = s.det.crudo;
+      if (C.length - s.crudoGuardado >= 300 || forzar) { await DB.put('crudo', C.slice(s.crudoGuardado), s.id + ':' + s.chunk); s.crudoGuardado = C.length; s.chunk++; o.chunks = s.chunk; }
+      await DB.put('kv', o, 'activa');
+    } catch (e) { }
+  },
+  async crudoDe(id, n) { let L = []; for (let i = 0; i < n; i++) { const c = await DB.get('crudo', id + ':' + i); if (c) L = L.concat(c); } return L; },
+  async borrarCrudo(id, n) { for (let i = 0; i < n + 1; i++) await DB.del('crudo', id + ':' + i).catch(() => { }); },
+  /* rehace la sesión guardada: el motor se reconstruye con las mismas acciones; el hueco entra como pausa */
+  async recuperar(o, seguir) {
+    const m = SES.motorDe(o.cfg, o.seed);
+    for (const a of o.acts) { if (a.k === 't2') m.tipo2(a.t); else if (a.k === 'seFue') m.seFue(a.t); else if (a.k === 'pausa') m.pausa(a.t); else if (a.k === 'terminar') m.terminar('manual', a.t); }
+    if (m.fase !== 'fin') m.avanzar(o.ultimo);
+    const det = SES.detector(o.cal); det.reps = o.reps || []; det.pausas = o.pausas || []; det.armado = det.reps.length > 0;
+    const crudo = await SES.crudoDe(o.id, o.chunks || 0); det.crudo = crudo;
+    const s = SES.s = { cfg: o.cfg, tipo: o.tipo, seed: o.seed, inicioEpoch: o.inicioEpoch, cal: o.cal, acts: o.acts.slice(), pulsos: o.pulsos || [], huecos: o.huecos || [], resp: o.resp, vars: o.vars,
+      id: o.id, motor: m, det: det, ultGuardado: 0, ocultoDesde: null, chunk: o.chunks || 0, crudoGuardado: crudo.length, faseAnt: m.fase, fin: false, recuperada: true };
+    const hueco = Math.max(0, Date.now() - o.ultimoEpoch), ahora = o.ultimo + hueco;
+    s.base = performance.now() - ahora;
+    if (m.fase !== 'fin') {
+      s.huecos.push({ t: Math.round(o.ultimo / 100) / 10, s: Math.round(hueco / 100) / 10, cerrada: true });
+      if (seguir) {
+        if (m.fase !== 'pausa') { m.pausa(o.ultimo); s.acts.push({ k: 'pausa', t: Math.round(m.t) }); }
+        m.pausa(ahora); if (m.fase !== 'fin') s.acts.push({ k: 'pausa', t: Math.round(m.t) });
+      } else { m.terminar('cortada', o.ultimo); }
+    }
+    if (m.fase === 'fin' || !seguir) { SES.cerrar(); return; }
+    // los datos del sensor siguen en la escala de tiempo de la sesión
+    SES.arrancar();
+  },
+  terminarManual() { if (SES.s && !SES.s.fin) { SES.act('terminar'); SES.bucle(); } },
+  cerrar() {
+    const s = SES.s; if (!s || s.fin) return;
+    s.fin = true; clearInterval(s.loop); SEN.parar(); AU.aireParar(); AU.frasesEnfr = false; WL.soltar();
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { }
+    s.res = SES.resultado();
+    SES.guardarActiva(true);
+    A.vista = 'final'; A.tmp.dolor = null; render();
+    if (AU.ctx) AU.ok();
+  },
+  /* resultado: el del motor + el movimiento */
+  resultado() {
+    const s = SES.s, m = s.motor, res = m.res(), D = s.det;
+    const F = D.crudo, posEn = t => { if (!F.length) return null; let lo = 0, hi = F.length - 1; while (lo < hi) { const k = (lo + hi + 1) >> 1; if (F[k][0] <= t) lo = k; else hi = k - 1; } return F[lo][1]; };
+    const enfrs = (res.enfrs || []).filter(e => e.s != null).map(e => ({ t0: e.t, t1: e.t + e.s, r: (s.pulsos.filter(p => p.t <= e.t).slice(-1)[0] || {}).r || m.r0 }));
+    const base = G.combPulso(s.cfg.h, s.cfg.mundo, Object.keys(s.vars || {}).filter(k => s.vars[k]));
+    const ro = !!(s.vars && s.vars.Ro);
+    const pt = MOV.puntaje(D.reps, s.pulsos, posEn, enfrs, base, ro);
+    res.combPulsos = res.comb; res.comb = Math.round(pt.comb);
+    return { res: res, mov: { resumen: MOV.resumen(D.reps, D.pausas), puntaje: pt, seguimiento: MOV.seguimiento(D.reps, s.pulsos), vueltas: MOV.vueltaAmp(D.reps, enfrs), reps: D.reps, pausas: D.pausas, huecos: s.huecos.concat(D.huecos.map(h => Object.assign({ sensor: true }, h))) } };
+  },
+  archivo(final) {
+    const s = SES.s, R = s.res, ini = new Date(s.inicioEpoch), p = n => String(n).padStart(2, '0');
+    const nombre = 'gdbt-sesion_' + ini.getFullYear() + '-' + p(ini.getMonth() + 1) + '-' + p(ini.getDate()) + '_' + p(ini.getHours()) + '-' + p(ini.getMinutes()) + '-' + p(ini.getSeconds()) + '.json';
+    const o = { app: 'GDBT', v: 1, version: G.VERSION, id: s.id, tipo: s.tipo, inicio: ini.toISOString(), fin: new Date().toISOString(), equipo: equipo,
+      cfg: s.cfg, ctx: { key: s.cfg.key || null }, vars: s.vars, resp: s.resp, cal: s.cal, ajustes: { pacer: A.aj.pacer, quietoS: A.aj.quietoS, sens: A.aj.sens },
+      res: R.res, mov: R.mov, final: final, acts: s.acts, pulsos: s.pulsos,
+      crudo: { columnas: ['t (s)', 'posición (%)', 'giro (°/s)', 'rotación (°)'], datos: s.det.crudo } };
+    return { nombre: nombre, o: o };
+  },
+  async guardar(final) {
+    const { nombre, o } = SES.archivo(final), txt = JSON.stringify(o);
+    await DB.put('ses', o); A.ses = A.ses.filter(x => x.id !== o.id).concat([o]); recalcular();
+    const enCarpeta = await DIR.escribir(nombre, txt);
+    if (!enCarpeta) descargar(nombre, txt);
+    await DB.del('kv', 'activa'); await SES.borrarCrudo(o.id, SES.s.chunk);
+    SES.s = null; A.activa = null;
+    aviso(enCarpeta ? 'Guardada en la carpeta: ' + nombre : 'Descargada: ' + nombre + ' (Descargas)', 6000);
+    A.vista = 'inicio'; render();
+  },
+  async descartar() { const s = SES.s; await DB.del('kv', 'activa'); if (s) await SES.borrarCrudo(s.id, s.chunk); SES.s = null; A.activa = null; A.vista = 'inicio'; render(); }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (SES.s && !SES.s.fin && A.vista === 'sesion') SES.oculto(); else if (CAL.activa) CAL.cancelar('Se apagó la pantalla: calibra de nuevo.'); }
+  else { if (SES.s && !SES.s.fin && A.vista === 'sesion') SES.visible(); }
+});
+
+/* =====================================================================
+   CALIBRACIÓN (con el celular ya en el tobillo; la guían los pitidos y la voz)
+   1) 10 s para colocarte  2) quieto abajo 3 s  3) sube y quédate arriba 3 s  4) 3 repeticiones  5) con Ro: 3 rotaciones al máximo
+   ===================================================================== */
+const CAL = {
+  activa: false, buf: [], t0: 0, paso: '', msg: '',
+  T: PRUEBA ? { cuenta: 2, quieto: 1.6, trans: 1.6, reps: 12, rot: 12 } : { cuenta: 10, quieto: 3, trans: 2.5, reps: 20, rot: 20 },
+  async empezar(ro) {
+    AU.iniciar(); await SEN.permiso(); WL.pedir();
+    CAL.activa = true; CAL.ro = ro; CAL.buf = []; CAL.res = null; CAL.msg = '';
+    SEN.escuchar((ms, x) => { CAL.buf.push({ t: ms / 1000, x: x }); if (CAL.det) CAL.alDetector(ms / 1000, x); });
+    try {
+      CAL.estado('Colócate: ' + CAL.T.cuenta + ' s');
+      for (let i = CAL.T.cuenta; i > 0; i--) { if (!CAL.activa) return; CAL.estado('Colócate el celular en el tobillo · ' + i); if (i <= 3) AU.pip(1, 700); await CAL.esperar(1); }
+      if (!SEN.n) throw new Error('El celular no da lecturas de movimiento.');
+      // quieto abajo
+      AU.decir('Quieto abajo', 1); CAL.estado('Quieto en la posición inicial (abajo)');
+      await CAL.esperar(0.5); const a0 = CAL.ahora(); await CAL.esperar(CAL.T.quieto); const a1 = CAL.ahora();
+      AU.pip(1, 1000);
+      // sube y quédate arriba
+      AU.decir('Sube y quédate arriba', 2); CAL.estado('Sube a la posición final y quédate quieto');
+      await CAL.esperar(CAL.T.trans); const b0 = CAL.ahora(); await CAL.esperar(CAL.T.quieto); const b1 = CAL.ahora();
+      AU.pip(2, 1000);
+      const ini = CAL.entre(a0, a1).map(z => z.x), fin = CAL.entre(b0, b1).map(z => z.x), trans = CAL.entre(a1, b0);
+      const quietos = L => { const w = L.map(x => MOV.norma(x.w)); return MOV.de(w) < 15 && MOV.media(w) < 25; };
+      if (!quietos(ini)) throw new Error('No estuviste quieto en la posición inicial.');
+      if (!quietos(fin)) throw new Error('No estuviste quieto arriba.');
+      const cal = MOV.calibrar(ini, fin, trans);
+      if (!cal.ok) throw new Error(cal.motivo + '. Prueba el celular más abajo en el tobillo o en el empeine.');
+      CAL.cal = cal;
+      // 3 repeticiones de prueba
+      AU.decir('Tres repeticiones', 3); CAL.estado('Haz 3 repeticiones completas');
+      const r = await CAL.contar(3, CAL.T.reps, false);
+      if (r.length < 3) throw new Error('Solo detecté ' + r.length + ' de 3 repeticiones.');
+      cal.repsCal = r.map(x => ({ amp: x.amp, rot: x.rotDeg }));
+      if (ro) {
+        await CAL.esperar(0.8);
+        AU.decir('Tres rotaciones al máximo', 3); CAL.estado('Ro: 3 repeticiones con la rotación al máximo');
+        const q = await CAL.contar(3, CAL.T.rot, true);
+        if (q.length < 3) throw new Error('Solo detecté ' + q.length + ' de 3 repeticiones con rotación.');
+        cal.rotMax = MOV.r1(MOV.mediana(q.map(x => x.rotDeg)));
+        if (!(cal.rotMax >= 3)) throw new Error('Casi no detecto la rotación (' + cal.rotMax + '°).');
+      }
+      cal.fecha = new Date().toISOString(); cal.equipo = equipo;
+      SEN.parar(); CAL.activa = false; CAL.det = null;
+      AU.ok(); AU.decir('Listo');
+      CAL.res = cal; CAL.estado('Calibración lista · ' + cal.ang + '° de recorrido' + (cal.rotMax ? ' · rotación ' + cal.rotMax + '°' : ''));
+      // la sesión empieza sola en 5 s (cuenta con pitidos)
+      for (let i = PRUEBA ? 1 : 5; i > 0; i--) { if (A.vista !== 'calib') return; CAL.estado('Calibración lista. Empieza en ' + i); AU.pip(1, i === 1 ? 1300 : 800); await CAL.esperar(1); }
+      if (A.vista === 'calib') SES.empezar(A.prep, cal);
+    } catch (e) { CAL.fallo(e.message); }
+  },
+  ahora: () => performance.now() / 1000,
+  entre: (a, b) => CAL.buf.filter(z => z.t >= a && z.t <= b),
+  esperar: s => new Promise(r => setTimeout(r, s * 1000)),
+  estado(t) { CAL.paso = t; const d = $('cEstado'); if (d) d.textContent = t; },
+  contar(n, maxS, ro) {
+    return new Promise(res => {
+      const D = CAL.det = new MOV.Detector({ cal: CAL.cal }); const L = []; let fin = false;
+      CAL.alDetector = (t, x) => { if (fin) return; D.agregar(t, x).forEach(e => { if (e.k === 'rep') { L.push(e.rep); AU.pip(1, 1500); CAL.estado((ro ? 'Rotación ' : 'Repetición ') + L.length + ' de ' + n); if (L.length >= n) { fin = true; CAL.det = null; setTimeout(() => res(L), 600); } } }); };
+      setTimeout(() => { if (!fin) { fin = true; CAL.det = null; res(L); } }, maxS * 1000);
+    });
+  },
+  fallo(m) { SEN.parar(); CAL.activa = false; CAL.det = null; AU.error(); CAL.msg = m; CAL.estado('No se pudo calibrar'); render(); },
+  cancelar(m) { if (!CAL.activa) return; CAL.activa = false; CAL.fallo(m); }
+};
+
+/* =====================================================================
+   PANTALLAS
+   ===================================================================== */
+function render() {
+  const v = A.vista, R = { inicio: vInicio, preparar: vPreparar, calib: vCalib, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido }[v] || vInicio;
+  document.body.className = 'v-' + v;
+  $('app').innerHTML = R();
+  if (v === 'sesion') montarSesion();
+}
+function tarjeta(t, cuerpo, cls) { return '<div class="card ' + (cls || '') + '">' + (t ? '<b>' + t + '</b>' : '') + cuerpo + '</div>'; }
+function boton(txt, act, cls, extra) { return '<button class="btn ' + (cls || '') + '" data-act="' + act + '"' + (extra || '') + '>' + txt + '</button>'; }
+
+function vInicio() {
+  const st = A.st, h = [];
+  h.push('<h1>GDB talón <span class="ver">v' + G.VERSION.replace(/^t/, '') + '</span></h1>');
+  if (A.activa) {
+    const o = A.activa;
+    h.push(tarjeta('Hay una sesión sin terminar', '<div class="meta">Empezó a las ' + G.horaTxt(new Date(o.inicioEpoch).toISOString()) + ' · duró ' + G.mmss(o.ultimo / 1000) + ' · ' + (o.reps || []).length + ' repeticiones · último guardado hace ' + G.mmss((Date.now() - o.ultimoEpoch) / 1000) + '</div>'
+      + (Date.now() - o.ultimoEpoch > G.PAUSA_MAX_S * 1000 ? '<div class="meta warn">Pasaron más de 5 min: solo se puede cerrar y guardar.</div>' : boton('Seguir la sesión', 'recSeguir', 'acc'))
+      + boton('Terminar y guardar lo que hay', 'recCerrar'), 'warn-card'));
+  }
+  const ht = G.hoyToca(A.ses, Date.now());
+  const nomT = { oficial: 'Oficial', reflejo: 'Reflejo', tolerancia: 'Reflejo' };
+  let tx = ht.toca === 'hecho' ? 'Hoy ya hiciste: ' + (nomT[ht.hecho] || ht.hecho) + '.' : ht.toca === 'descanso' ? 'Hoy toca descanso. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + ht.fechaSig + '.' : 'Hoy toca: <b>' + (nomT[ht.toca] || ht.toca) + '</b>' + (ht.atraso ? ' (con ' + ht.atraso + ' día' + (ht.atraso > 1 ? 's' : '') + ' de atraso: todo se corre)' : '') + '.';
+  if (ht.molestia) tx += '<div class="warn">Ojo: ' + esc(ht.molestia) + '. Decide tú si entrenas.</div>';
+  h.push(tarjeta('Hoy toca', '<div class="meta">' + tx + '</div>'));
+  // semáforo y lecturas
+  const sem = G.semaforo(st, A.ses, manana(), Date.now()), V = LECT.vfcHoy(), H = LECT.hoy();
+  let ls = '<div class="sem ' + sem.color + '">' + { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' }[sem.color] + (sem.motivos.length ? ': ' + esc(sem.motivos.join(', ')) : '') + '</div>';
+  if (!A.lect.h) ls += '<div class="meta">Sin carpeta de lecturas de Respiración. ' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + '</div>';
+  else if (!A.lect.ok) ls += '<div class="meta">Falta permiso para leer las lecturas. ' + boton('Dar permiso', 'lectPermiso', 'sm') + '</div>';
+  else {
+    ls += '<div class="meta">Rigidez de hoy: ' + (H && H.rigidez != null ? H.rigidez + '/10' : '—') + '</div>';
+    ls += '<div class="meta">VFC de hoy: ' + (V ? 'ln ' + f1(V.ln) + ' · RMSSD ' + Math.round(V.rmssd) + ' ms' + (V.fc ? ' · FC ' + Math.round(V.fc) : '') + ' (' + (V.prot === 'pos3' ? 'acostado' : 'sentado') + ')' + (V.cat ? ' · ' + V.cat : ' · faltan días para tu rango') + (V.ver ? ' · Respiración: ' + esc(V.ver) : '') : 'sin lectura') + '</div>';
+  }
+  h.push(tarjeta('Semáforo', ls));
+  // mapa
+  let mp = '<div class="meta">' + esc(G.lugar(st)) + ' · <b>' + esc(G.nombreEst(st)) + '</b></div>';
+  const c = st.cfg;
+  if (c) mp += '<div class="meta">' + descCfg(c) + '</div>';
+  mp += '<div class="meta">Combustible total: ' + Math.round(st.comb).toLocaleString('es-DO') + ' · oficiales ' + st.oficiales + '</div>';
+  if (st.valv.cong) mp += '<div class="warn">Progresión congelada: ' + esc(st.valv.motivo) + '</div>';
+  h.push(tarjeta('Mapa', mp));
+  const of = G.oficialHoy(st, A.ses, sem, Date.now());
+  h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', 'acc', of.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo') + boton('Libre', 'prepLibre') + '</div>');
+  if (!of.ok) h.push('<div class="meta">' + esc(of.motivo) + '</div>');
+  h.push('<div class="fila3">' + boton('Historial', 'ver:historial') + boton('Sonido y frases', 'ver:sonido') + boton('Ajustes', 'ver:ajustes') + '</div>');
+  if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
+  else if (!A.dir.ok) h.push('<div class="meta">Falta permiso para la carpeta de sesiones. ' + boton('Dar permiso', 'dirPermiso', 'sm') + '</div>');
+  return h.join('');
+}
+function descCfg(c) {
+  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', velocidad: 'Velocidad E4 (10 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos' }[c.modo] || c.modo;
+  return m + (c.r0 ? ' · arranca a ' + c.r0 + '/min' : '') + (c.vel ? ' · velocidades ' + Object.keys(c.vel).map(k => k + ' ' + c.vel[k]).join(', ') : '');
+}
+
+/* ---------- preparar ---------- */
+function prepDe(tipo) {
+  const st = A.st, ruta = G.RUTAS[st.ruta] || [];
+  if (tipo === 'oficial') { const v = {}; ruta.forEach(k => v[k] = true); return { tipo: 'oficial', cfg: Object.assign({}, st.cfg), vars: v, fijas: true, resp: A.aj.resp }; }
+  const techo = st.max.E4 || st.vel.arranque || 30;
+  const cfg = { tipo: 'libre', modo: tipo === 'reflejo' ? 'reflejo' : 'libre', h: st.h, mundo: 't', e: 'E4', r0: G.clampV(techo), req: [], vars: {} };
+  return { tipo: 'libre', cfg: cfg, vars: {}, fijas: false, resp: A.aj.resp };
+}
+function vPreparar() {
+  const P = A.prep, c = P.cfg, h = [];
+  h.push('<h1>' + (c.modo === 'reflejo' ? 'Reflejo' : P.tipo === 'oficial' ? 'Oficial' : 'Libre') + '</h1>');
+  if (P.tipo === 'oficial') h.push(tarjeta(esc(G.nombreEst(A.st)), '<div class="meta">' + esc(G.lugar(A.st)) + '</div><div class="meta">' + descCfg(c) + '</div>'));
+  else {
+    h.push(tarjeta('Ritmo y recorrido', '<div class="meta">' + (c.modo === 'reflejo' ? 'Reflejo: el ritmo no baja con el tipo 2 y sube 5 con 5 min limpios.' : 'Libre: no mueve el mapa.') + '</div>'
+      + '<div class="fila3">' + boton('−5', 'vel:-5', 'sm') + '<div class="big">' + c.r0 + '/min</div>' + boton('+5', 'vel:5', 'sm') + '</div>'
+      + '<div class="chips">' + G.ENTRADAS.map(e => '<button class="chip' + (c.e === e ? ' on' : '') + '" data-act="setE:' + e + '">' + e + ' · ' + (e === 'E5' ? '100 % con rebote' : '0–' + MOV.TECHO[e] + ' %') + '</button>').join('') + '</div>'));
+  }
+  h.push(tarjeta('Variedades de hoy', '<div class="meta">' + (P.fijas ? 'Las pide la ruta.' : 'Decláralas antes de empezar.') + '</div><div class="chips">'
+    + G.VARS.map(v => '<button class="chip' + (P.vars[v.k] ? ' on' : '') + '" data-act="var:' + v.k + '"' + (P.fijas ? ' disabled' : '') + '>' + v.k + ' · ' + v.nom + '</button>').join('') + '</div>'
+    + (P.vars.Ro ? '<div class="meta">Con Ro, la calibración pide además 3 repeticiones con la rotación al máximo.</div>' : '')));
+  h.push(tarjeta('Respiración', '<div class="chips"><button class="chip' + (P.resp ? ' on' : '') + '" data-act="resp:1">Toda la sesión</button><button class="chip' + (!P.resp ? ' on' : '') + '" data-act="resp:0">Solo en el enfriamiento</button></div><div class="meta">Ritmo ' + A.aj.pacer.inh + ' / ' + A.aj.pacer.exh + ' s (Ajustes).</div>'));
+  h.push(mezclador());
+  const faltan = Object.keys(FRASES).filter(k => !A.audios[k]);
+  if (faltan.length) h.push('<div class="meta warn">Sin grabación: ' + faltan.map(k => FRASES[k].toLowerCase()).join(', ') + '. Puedes cargarlas en «Sonido y frases».</div>');
+  h.push(boton('Siguiente: calibrar', 'aCalib', 'acc') + boton('Volver', 'ver:inicio'));
+  return h.join('');
+}
+function mezclador() {
+  const v = A.aj.vol, fila = (k, n, prob) => '<label class="lbl">' + n + ' <span id="v_' + k + '">' + v[k] + '</span><input type="range" min="0" max="100" step="5" value="' + v[k] + '" data-vol="' + k + '"></label>' + (prob ? boton('▶ ' + prob, 'prob:' + k, 'sm') : '');
+  return tarjeta('Prueba de sonido', '<div class="meta">Ajusta aquí para no tocar nada durante la sesión.</div>' + fila('general', 'General') + fila('metro', 'Metrónomo', 'metrónomo') + fila('resp', 'Respiración', 'aire') + fila('frases', 'Frases', 'frases') + boton('▶ Todo junto (8 s)', 'prob:todo', 'sm'));
+}
+function vCalib() {
+  const ro = !!(A.prep && A.prep.vars.Ro);
+  return '<h1>Calibración</h1>'
+    + tarjeta('Cómo va', '<ol class="meta"><li>Toca «Empezar» y ponte el celular en el tobillo (10 s). Que la correa no apriete el botón de encendido.</li><li>Pitido: quieto abajo, en la posición inicial.</li><li>Pitido: sube y quédate quieto arriba, en la final.</li><li>Dos pitidos: 3 repeticiones completas (un pitido agudo por cada una).</li>' + (ro ? '<li>Ro: 3 repeticiones con la rotación al máximo.</li>' : '') + '<li>Pitidos de listo y la sesión empieza sola en 5 s.</li></ol>')
+    + '<div class="card estado"><div id="cEstado">' + esc(CAL.paso || 'Lista para empezar') + '</div>' + (CAL.msg ? '<div class="warn">' + esc(CAL.msg) + '</div>' : '') + '</div>'
+    + (CAL.activa ? boton('Cancelar', 'calCancelar') : boton(CAL.msg ? 'Repetir la calibración' : 'Empezar', 'calEmpezar', 'acc') + boton('Volver', 'ver:preparar'));
+}
+function vSesion() { return '<div id="negro"><div id="sDatos"></div><div id="sNum"></div><div id="sFin" hidden><div id="sBlanco"></div><div class="sTxt">Toca el círculo para terminar</div></div><div id="sHold"></div></div>'; }
+function montarSesion() {
+  const n = $('negro');
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { }); } catch (e) { }
+  // terminar: mantener el dedo 3 s en cualquier parte y después tocar el círculo que aparece en un lugar al azar
+  let tm = null, abierto = false;
+  n.addEventListener('pointerdown', e => {
+    if (abierto) {
+      const b = $('sBlanco').getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+      abierto = false; $('sFin').hidden = true;
+      if (Math.hypot(dx, dy) <= b.width / 2 + 12) SES.terminarManual();
+      return;
+    }
+    $('sHold').classList.add('on');
+    tm = setTimeout(() => {
+      $('sHold').classList.remove('on'); abierto = true; const f = $('sFin'), c = $('sBlanco');
+      const W = innerWidth, H = innerHeight, r = 45;
+      c.style.left = (r + 20 + Math.random() * (W - 2 * r - 40)) + 'px'; c.style.top = (r + 90 + Math.random() * (H - 2 * r - 180)) + 'px';
+      f.hidden = false; AU.pip(1, 600);
+      setTimeout(() => { if (abierto) { abierto = false; f.hidden = true; } }, 6000);
+    }, PRUEBA ? 600 : 3000);
+  });
+  const corta = () => { clearTimeout(tm); $('sHold') && $('sHold').classList.remove('on'); };
+  n.addEventListener('pointerup', corta); n.addEventListener('pointercancel', corta);
+  SES.pintar();
+}
+function vFinal() {
+  const s = SES.s, R = s.res, r = R.res, M = R.mov, S = M.resumen, h = [];
+  const nomRes = { medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
+  h.push('<h1>Sesión terminada</h1>');
+  let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ t2max: '11 tipos 2', pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
+  if (r.med) { const m = r.med; t += '<div class="meta">' + (m.techo != null ? 'Techo de E4: ' + m.techo : m.max != null ? 'Máximo: ' + m.max : m.best != null ? 'Sostuviste: ' + m.best : m.objetivo ? 'Pulsos: ' + m.pulsos + ' de ' + m.objetivo : '') + '</div>'; }
+  t += '<div class="meta">Combustible: <b>' + r.comb + '</b> (de ' + r.combPulsos + ' posible)</div>';
+  h.push(tarjeta('Resultado', t));
+  const sg = M.seguimiento, V = M.vueltas.filter(v => v.vuelta != null);
+  h.push(tarjeta('Movimiento', '<div class="meta">' + S.reps + ' repeticiones · amplitud media ' + f1(S.ampMedia) + ' % de su techo (variación ' + f1(S.ampCV) + ' %) · ' + S.rebotes + ' con rebote</div>'
+    + '<div class="meta">Ritmo ' + f1(S.porMin) + '/min (variación ' + f1(S.ritmoCV) + ' %)' + (sg ? ' · con el metrónomo: ' + sg.dentro10 + ' % dentro de ±10 %, desfase medio ' + sg.desfaseMedioMs + ' ms' : '') + '</div>'
+    + (S.rotMedia != null ? '<div class="meta">Rotación media ' + f1(S.rotMedia) + ' % de la calibrada</div>' : '')
+    + '<div class="meta">Pausas cortas: ' + S.pausas + ' (' + f1(S.pausasS) + ' s) · pulsos sin repetición: ' + Object.values(M.puntaje.sinRep).reduce((a, x) => a + x, 0) + '</div>'
+    + '<div class="meta">Enfriamientos: ' + r.total.enfr + (V.length ? ' · la amplitud volvió en ' + V.map(v => f1(v.vuelta) + ' s').join(', ') : '') + '</div>'
+    + (M.huecos.length ? '<div class="meta warn">Huecos sin datos: ' + M.huecos.map(x => f1(x.s) + ' s').join(', ') + '</div>' : '')));
+  h.push(tarjeta('¿Dolor al terminar? (0–10)', '<div class="chips">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => '<button class="chip' + (A.tmp.dolor === n ? ' on' : '') + '" data-act="dolor:' + n + '">' + n + '</button>').join('') + '</div>'
+    + '<label class="lbl">Nota<textarea id="fNota" rows="2">' + esc(A.tmp.nota || '') + '</textarea></label>'));
+  h.push(boton('Guardar sesión', 'guardarSes', 'acc', A.tmp.dolor == null ? ' disabled' : '') + boton('Descartar (no se guarda)', 'descartarSes'));
+  return h.join('');
+}
+function vHistorial() {
+  const L = A.ses.slice().sort((a, b) => a.inicio < b.inicio ? 1 : -1), h = ['<h1>Historial</h1>'];
+  h.push(boton('Volver', 'ver:inicio'));
+  if (A.dir.h) h.push(boton('Releer la carpeta de sesiones', 'dirLeer', 'sm'));
+  if (!L.length) h.push('<div class="meta">Todavía no hay sesiones.</div>');
+  L.forEach(s => {
+    const r = s.res, M = s.mov || {}, S = M.resumen || {};
+    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : s.cfg.modo === 'reflejo' ? 'Reflejo' : 'Libre'),
+      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + (S.reps || 0) + ' rep · ' + r.total.enfr + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
+      + boton('Descargar', 'desc:' + s.id, 'sm')));
+  });
+  const ev = A.st.eventos.slice(-12).reverse();
+  if (ev.length) h.push(tarjeta('Mapa: lo último', ev.map(e => '<div class="meta">' + new Date(e.t).toLocaleDateString('es-DO') + ' · ' + esc(e.txt) + '</div>').join('')));
+  return h.join('');
+}
+function vSonido() {
+  const h = ['<h1>Sonido y frases</h1>', boton('Volver', 'ver:inicio')];
+  h.push(mezclador());
+  const p = A.aj.pacer;
+  h.push(tarjeta('Tus grabaciones', '<div class="meta">Se guardan solo en este teléfono. La de inhalar debe durar menos de ' + p.inh + ' s y la de exhalar menos de ' + p.exh + ' s. El número de enfriamientos lo dice la voz del teléfono después de tu anuncio (si no hay voz en español, suenan pitidos).</div>'
+    + Object.keys(FRASES).map(k => {
+      const r = A.audios[k], lim = k === 'inhala' ? p.inh : k === 'exhala' ? p.exh : null;
+      return '<div class="frase"><div><b>' + FRASES[k] + '</b><div class="meta">' + (r ? esc(r.nombre) + (r.dur ? ' · ' + f1(r.dur) + ' s' : '') + (lim && r.dur && r.dur > lim - 0.2 ? ' <span class="warn">no cabe en la fase</span>' : '') : 'sin grabación') + '</div></div>'
+        + '<label class="btn sm">Elegir<input type="file" accept="audio/*" data-audio="' + k + '" hidden></label>' + (r ? boton('▶', 'oir:' + k, 'sm') + boton('Quitar', 'quitar:' + k, 'sm') : '') + '</div>';
+    }).join('')));
+  return h.join('');
+}
+function vAjustes() {
+  const a = A.aj, h = ['<h1>Ajustes</h1>', boton('Volver', 'ver:inicio')];
+  h.push(tarjeta('Respiración', '<div class="grid2"><label class="lbl">Inhala (s)<input type="number" min="1" max="15" step="0.1" data-aj="pacer.inh" value="' + a.pacer.inh + '"></label><label class="lbl">Exhala (s)<input type="number" min="1" max="20" step="0.1" data-aj="pacer.exh" value="' + a.pacer.exh + '"></label></div>'
+    + '<div class="meta">El enfriamiento dura 10 ciclos (' + G.mmss(10 * (a.pacer.inh + a.pacer.exh)) + ') o hasta que vuelvas a moverte.</div>'));
+  h.push(tarjeta('Detección', '<label class="lbl">Quietud que lanza el enfriamiento (s)<input type="number" min="1" max="6" step="0.5" data-aj="quietoS" value="' + a.quietoS + '"></label>'
+    + '<label class="lbl">Sensibilidad a la quietud (×' + a.sens + ')<input type="range" min="0.5" max="2" step="0.1" value="' + a.sens + '" data-ajr="sens"></label><div class="meta">Más alto = hace falta moverse más para que no cuente como quieto.</div>'
+    + '<div class="chips"><button class="chip' + (a.verDatos ? ' on' : '') + '" data-act="verDatos">Ver datos tenues en la pantalla negra</button></div>'));
+  h.push(tarjeta('Carpetas', '<div class="meta">Sesiones: ' + (A.dir.h ? esc(A.dir.h.name) + (A.dir.ok ? ' ✓' : ' (falta permiso)') : 'se descargan a Descargas') + '</div>' + boton('Elegir carpeta de sesiones', 'dirElegir', 'sm')
+    + '<div class="meta">Lecturas de Respiración: ' + (A.lect.h ? esc(A.lect.h.name) + (A.lect.ok ? ' ✓' : ' (falta permiso)') : 'sin carpeta') + '</div>' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + (A.lect.h ? boton('Releer', 'lectPermiso', 'sm') : '')));
+  h.push(tarjeta('Respaldo', boton('Exportar todas las sesiones', 'exportar', 'sm') + '<label class="btn sm">Importar sesiones<input type="file" accept=".json,application/json" multiple data-imp="1" hidden></label>'
+    + '<div class="meta">' + A.ses.length + ' sesiones en este teléfono.</div>' + boton('Borrar todo de este teléfono', 'borrarTodo', 'sm danger')));
+  h.push('<div class="meta">GDB talón ' + G.VERSION + ' · ' + esc(equipo) + '</div>');
+  return h.join('');
+}
+
+/* ---------------------------- acciones ---------------------------- */
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const [k, x] = b.dataset.act.split(':');
+  AU.iniciar();
+  switch (k) {
+    case 'ver': A.vista = x; render(); break;
+    case 'prepOficial': case 'prepReflejo': case 'prepLibre': A.prep = prepDe({ prepOficial: 'oficial', prepReflejo: 'reflejo', prepLibre: 'libre' }[k]); A.vista = 'preparar'; render(); break;
+    case 'vel': A.prep.cfg.r0 = G.clampV(A.prep.cfg.r0 + +x); render(); break;
+    case 'setE': A.prep.cfg.e = x; render(); break;
+    case 'var': if (!A.prep.fijas) { A.prep.vars[x] = !A.prep.vars[x]; A.prep.cfg.vars = Object.assign({}, A.prep.vars); } render(); break;
+    case 'resp': A.prep.resp = x === '1'; A.aj.resp = A.prep.resp; guardarAj(); render(); break;
+    case 'prob': probarSonido(x); break;
+    case 'aCalib': CAL.paso = ''; CAL.msg = ''; A.vista = 'calib'; render(); break;
+    case 'calEmpezar': CAL.paso = ''; CAL.msg = ''; render(); CAL.empezar(!!A.prep.vars.Ro); render(); break;
+    case 'calCancelar': CAL.cancelar('Cancelada.'); break;
+    case 'dolor': A.tmp.dolor = +x; A.tmp.nota = ($('fNota') || {}).value || A.tmp.nota; render(); break;
+    case 'guardarSes': b.disabled = true; await SES.guardar({ dolor: A.tmp.dolor, nota: (($('fNota') || {}).value || '').trim() }); break;
+    case 'descartarSes': if (confirm('¿Descartar la sesión? Se borra y no se guarda.')) SES.descartar(); break;
+    case 'recSeguir': if (A.activa) { AU.iniciar(); await SEN.permiso(); SES.recuperar(A.activa, true); A.activa = null; } break;
+    case 'recCerrar': if (A.activa) { SES.recuperar(A.activa, false); A.activa = null; } break;
+    case 'lectElegir': LECT.elegir(); break;
+    case 'lectPermiso': { const n = await LECT.leer(true); aviso(n != null ? n + ' día(s) leídos de Respiración.' : 'Sin permiso.'); render(); break; }
+    case 'dirElegir': DIR.elegir(); break;
+    case 'dirPermiso': await DIR.permiso(true); await DIR.leer(); render(); break;
+    case 'dirLeer': { const n = await DIR.leer(); aviso(n + ' sesión(es) nuevas desde la carpeta.'); render(); break; }
+    case 'desc': { const s = A.ses.find(z => z.id === x); if (s) { const d = new Date(s.inicio), p = n => String(n).padStart(2, '0'); descargar('gdbt-sesion_' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '-' + p(d.getSeconds()) + '.json', JSON.stringify(s)); } break; }
+    case 'exportar': descargar('gdbt-respaldo_' + hoyKey() + '.json', JSON.stringify({ app: 'GDBT', tipo: 'respaldo', sesiones: A.ses })); break;
+    case 'borrarTodo': if (confirm('¿Borrar todas las sesiones, ajustes y grabaciones de este teléfono? No se puede deshacer.') && confirm('Segunda confirmación: ¿borrar todo?')) { for (const s of ['kv', 'ses', 'audio', 'crudo']) await DB.vaciar(s); location.reload(); } break;
+    case 'oir': AU.frase(x); break;
+    case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
+    case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
+  }
+});
+document.addEventListener('input', ev => {
+  const t = ev.target;
+  if (t.dataset.vol) { A.aj.vol[t.dataset.vol] = +t.value; const s = $('v_' + t.dataset.vol); if (s) s.textContent = t.value; AU.vol(); guardarAj(); }
+  if (t.dataset.ajr) { A.aj[t.dataset.ajr] = +t.value; guardarAj(); }
+});
+document.addEventListener('change', async ev => {
+  const t = ev.target;
+  if (t.dataset.aj) { const [a, b] = t.dataset.aj.split('.'); const v = +t.value; if (!isFinite(v) || v <= 0) return; if (b) A.aj[a][b] = v; else A.aj[a] = v; guardarAj(); render(); }
+  if (t.dataset.audio && t.files[0]) {
+    const f = t.files[0], r = { nombre: f.name, blob: f, tipo: f.type };
+    await DB.put('audio', r, t.dataset.audio); A.audios[t.dataset.audio] = r; AU.iniciar(); await AU.cargarAudios(); render();
+  }
+  if (t.dataset.imp && t.files.length) {
+    let n = 0;
+    for (const f of t.files) { try { const o = JSON.parse(await f.text()); const L = o && o.tipo === 'respaldo' ? o.sesiones : [o]; for (const s of L) if (G.esV4(s) && !A.ses.some(x => x.id === s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { } }
+    recalcular(); aviso(n + ' sesión(es) importadas.'); render();
+  }
+});
+function probarSonido(k) {
+  const ahora = performance.now();
+  if (k === 'metro') for (let i = 0; i < 4; i++) AU.clic(ahora + 150 + i * 700, ['E1', 'E2', 'E3', 'E4'][i]);
+  else if (k === 'resp') { AU.aireIniciar(ahora); setTimeout(() => { if (!SES.s || SES.s.fin) AU.aireParar(); }, (A.aj.pacer.inh + A.aj.pacer.exh) * 1000); probarSonido.loop(); }
+  else if (k === 'frases') { const d = AU.frase('entrada'); if (!d) AU.decir('Uno', 1); }
+  else if (k === 'todo') {
+    AU.aireIniciar(ahora); probarSonido.loop();
+    for (let i = 0; i < 10; i++) AU.clic(ahora + 200 + i * 800, 'E4');
+    setTimeout(() => { const d = AU.frase('entrada'); if (!d) AU.decir('Uno', 1); }, 1500);
+    setTimeout(() => { if (!SES.s || SES.s.fin) AU.aireParar(); }, 8000);
+  }
+}
+probarSonido.loop = () => { clearInterval(probarSonido.t); probarSonido.t = setInterval(() => { if (!AU.aireOn) clearInterval(probarSonido.t); else AU.progAire(); }, 100); };
+
+/* ---------------------------- arranque ---------------------------- */
+(async function () {
+  try {
+    await DB.abrir();
+    const aj = await DB.get('kv', 'aj'); if (aj) A.aj = Object.assign(JSON.parse(JSON.stringify(AJ_DEF)), aj, { vol: Object.assign({}, AJ_DEF.vol, aj.vol), pacer: Object.assign({}, AJ_DEF.pacer, aj.pacer) });
+    A.ses = (await DB.todos('ses')).filter(G.esV4);
+    for (const k of Object.keys(FRASES)) { const r = await DB.get('audio', k); if (r) A.audios[k] = r; }
+    A.activa = (await DB.get('kv', 'activa')) || null;
+    A.lect.h = (await DB.get('kv', 'lect')) || null; A.lect.datos = (await DB.get('kv', 'lecturas')) || null;
+    A.dir.h = (await DB.get('kv', 'dirSes')) || null;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+    try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
+  } catch (e) { aviso('No se pudo abrir el almacenamiento: ' + e.message, 8000); }
+  recalcular(); render();
+  if (A.dir.h && await DIR.permiso(false)) { await DIR.leer(); render(); }
+  if (A.lect.h) { const n = await LECT.leer(false); if (n != null) render(); }
+})();
+
+</script>
+</body>
+</html>
