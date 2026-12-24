@@ -41,6 +41,33 @@ body.v-sesion{background:#000}body.v-sesion #app{padding:0;max-width:none}
 .sTxt{position:absolute;bottom:40px;left:0;right:0;text-align:center;color:#666;font-size:15px}
 #cGraf{display:block;width:100%;height:170px;margin-top:12px;border-radius:8px;background:#0f1216}
 .listo{text-align:center;padding:60px 10px 30px}.listo .sub{color:var(--meta);font-size:18px;margin-top:40px}.listo .big2{font-size:32px;font-weight:800;margin:10px 0 20px;color:var(--acc)}
+/* v0.2: sesión con la lista de E */
+body.v-sesion,body.v-cuenta{background:#000}
+#ses{position:fixed;inset:0;background:#000;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;padding:70px 20px 70px}
+#ses #sDatos{position:absolute;top:16px;left:0;right:0;text-align:center;color:#8a929c;font-size:17px}
+#ses #sDatos b{color:#e8e8e8}
+#sLista{display:flex;flex-direction:column;gap:10px}
+.erow{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-radius:14px;border:2px solid #1d2128;color:#3a4048;font-size:22px;transition:background .08s}
+.erow b{font-size:34px}
+.erow.act{border-color:#f08a3c;color:#f5f5f5;background:#1a120b}
+.erow.act.pulso{background:#f08a3c;color:#111}
+#sEnfr{text-align:center;color:#cfd5dc}
+.sTit{font-size:20px;color:#8a929c}
+#sNumE{font-size:120px;font-weight:800;line-height:1.1;color:#e8e8e8}
+.barraV{width:70px;height:230px;margin:10px auto;border-radius:35px;background:#11161c;position:relative;overflow:hidden;border:1px solid #232a33}
+#sBarra{position:absolute;left:0;right:0;bottom:0;height:10%;background:#3b8fd6;border-radius:35px}
+#sResp{font-size:22px;margin-top:4px}#sFase{color:#8a929c;font-size:16px;margin-top:4px}
+.sTxt{color:#6c747e;font-size:15px;margin-top:14px}
+.sAyuda{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#3e454e;font-size:14px}
+.sTxt2{position:absolute;bottom:40px;left:0;right:0;text-align:center;color:#888;font-size:15px}
+#ses #sHold{position:absolute;left:0;bottom:0;height:4px;width:0;background:#555}
+#ses #sHold.on{width:100%;transition:width 3s linear}
+#ses #sBlanco{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;border:3px solid #aaa}
+#sFin{position:absolute;inset:0}
+.ret{display:flex;align-items:center;gap:10px;margin:6px 0}
+#pRet{width:70px;text-align:center;padding:10px 0;border-radius:10px;border:2px solid #f08a3c;font-weight:700}
+#pRet.pulso{background:#f08a3c;color:#111}
+#ses [hidden]{display:none!important}
 
 </style>
 </head>
@@ -58,10 +85,10 @@ body.v-sesion{background:#000}body.v-sesion #app{padding:0;max-width:none}
    ===================================================================== */
 'use strict';
 const G = {};
-G.VERSION = 't0.1.1';
+G.VERSION = 't0.2.0';
 G.DIA = 86400000;
 G.MIN = 10; G.TOPE = 120; G.PASO = 5;
-G.T2_MAX = 10;            // el 11.º tipo 2 termina la sesión (menos en Reflejo)
+G.T2_MAX = Infinity;      // talón v0.2: sin tope de tipos 2 (la meta es ≥ 10 enfriamientos)
 G.META_ENFR = 10;         // v2.4: enfriamientos por sesión para reentrenar el reflejo
 G.usosEnfr = r => (r && r.total && r.total.enfr != null) ? r.total.enfr : Math.round(((r && r.total && r.total.ciclos) || 0) / G.CICLOS);   // v2.5: con «Se fue» se cuentan los usos
 G.CICLOS = 10;            // ciclos de respiración por enfriamiento
@@ -86,12 +113,11 @@ G.HERR = { 1: 'H1 · piso plano', 2: 'H2 · piso inclinado', 3: 'H3 · piso muy 
 G.VARS = [
   { k: 'S', nom: 'Absorción', b: 0.1, pasiva: true },
   { k: 'T', nom: 'Resistencia', b: 0.2, pasiva: true },
-  { k: 'Ro', nom: 'Rotación', b: 0.2, pasiva: true },
   { k: 'F', nom: 'Capa', b: 0.3, pasiva: true }
 ];
 G.VAR = Object.fromEntries(G.VARS.map(v => [v.k, v]));
-G.RUTAS = [[], ['S'], ['S', 'T'], ['S', 'T', 'Ro'], ['S', 'T', 'Ro', 'F']];
-G.RUTA_NOM = ['Base', 'S', 'S+T', 'S+T+Ro', 'S+T+Ro+F'];
+G.RUTAS = [[], ['S'], ['S', 'T'], ['S', 'T', 'F']];   // talón v0.2: sin Ro
+G.RUTA_NOM = ['Base', 'S', 'S+T', 'S+T+F'];
 /* v2.2: cuatro mundos. Imagen N1 pasa a llamarse Imágenes (misma clave i1: el progreso y el historial siguen);
    Imagen N2 y Video N4 salen del mapa. Video N3 sube a ×0.65. */
 G.MUNDOS = [{ k: 't', nom: 'las rutas', tipo: 'mov', b: 0 }];   // talón: sin contenido; las 5 rutas son los mundos
@@ -370,8 +396,9 @@ G.Motor = class {
         this._cerrar({ max: this.lastOk != null ? this.lastOk : Math.max(G.MIN, this.r - G.PASO), motivo: 't2', sinLimpio: this.lastOk == null });
       }
     }
-    if (m === 'patron') this.off -= G.PASO;
-    else if (m !== 'reflejo') {
+    const abierta = this.mide && !this.cerrada;   // talón v0.2: cerrada la medición, el tipo 2 ya no baja el ritmo
+    if (m === 'patron') { if (abierta) this.off -= G.PASO; }
+    else if (m !== 'reflejo' && abierta) {
       this.r = Math.max(G.MIN, this.r - G.PASO);
       if (preEtapa) { this.rObj = this.r; this.e = this.etapa < this.c.pre.length ? this.c.pre[this.etapa] : this.c.e; }
     }
@@ -763,7 +790,7 @@ G.reconstruir = function (sesiones, disp, ahora) {
         if (i < 3) st.est = L[i + 1];
         else {
           st.hechas.push({ h: st.h, mundo: st.mundo, ruta: st.ruta, max: Object.assign({}, st.max) });
-          if (st.ruta < 4) { st.maxE4Prev = st.max.E4; st.ruta++; nuevaRuta(); ev(t, 'Ruta completa. Sigue la ruta ' + G.RUTA_NOM[st.ruta] + ': prueba inicial.', 'ruta'); }
+          if (st.ruta < G.RUTAS.length - 1) { st.maxE4Prev = st.max.E4; st.ruta++; nuevaRuta(); ev(t, 'Ruta completa. Sigue la ruta ' + G.RUTA_NOM[st.ruta] + ': prueba inicial.', 'ruta'); }
           else { st.est = 'VOL'; st.vol = { obj: G.VOL_INI, fallos: 0 }; ev(t, 'Las 5 rutas del mundo están completas. Sigue el volumen: ' + G.VOL_INI.toLocaleString('es-DO') + ' pulsos.', 'ruta'); }
         }
       } else {
@@ -804,264 +831,20 @@ G.oficialHoy = function (st, sesiones, sem, ahora) {
   const of = deHoy.find(s => s.tipo === 'oficial');
   const otras = deHoy.filter(s => s.tipo !== 'contenido');
   if (st.fin) return { ok: false, motivo: 'Completaste el juego. Quedan las sesiones libres.' };
-  if (of) return { ok: false, motivo: 'Hoy ya hiciste la oficial (' + G.horaTxt(of.inicio) + '). La próxima, mañana.' };
-  if (otras.length) return { ok: false, motivo: 'Hoy ya hubo una sesión libre (' + G.horaTxt(otras[0].inicio) + '). La oficial va como primera sesión del día: vuelve mañana.' };
-  if (sem && sem.color === 'rojo') return { ok: false, motivo: 'Semáforo rojo: ' + sem.motivos.join(', ') + '.' };
-  return { ok: true, motivo: '' };
+  // talón v0.2: sin límite de sesiones por día; el semáforo avisa y decides tú
+  const av = [];
+  if (otras.length) av.push('hoy ya hiciste ' + otras.length + ' sesión' + (otras.length > 1 ? 'es' : '') + ' (la última a las ' + G.horaTxt(otras[otras.length - 1].inicio) + ')');
+  if (sem && sem.color !== 'verde') av.push('semáforo ' + sem.color + (sem.motivos.length ? ': ' + sem.motivos.join(', ') : ''));
+  return { ok: true, motivo: av.length ? 'Ojo: ' + av.join(' · ') + '. Decide tú.' : '' };
 };
 
-
-
-</script>
-<script>
-/* =====================================================================
-   GDB talón · movimiento (sin DOM, se prueba con Node)
-   Entra: lecturas del sensor de movimiento del celular (devicemotion): giro en °/s y aceleración con gravedad en m/s².
-   - Orientación: filtro complementario (el giro mueve la gravedad estimada; la aceleración la corrige despacio).
-   - Calibración: posición inicial y final quieto (3 s cada una) → % de posición sin deriva.
-   - Repeticiones contra el techo de la E actual, rebote (E5), rotación por repetición, pausas por zona,
-     quietud ≥ 2 s → enfriamiento, vuelta del movimiento, tiempo hasta que vuelve la amplitud, desfase con el metrónomo.
-   ===================================================================== */
-'use strict';
-const MOV = {};
-MOV.RAD = Math.PI / 180;
-MOV.dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-MOV.norma = a => Math.hypot(a[0], a[1], a[2]);
-MOV.unit = a => { const n = MOV.norma(a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
-MOV.cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-MOV.r1 = x => Math.round(x * 10) / 10;
-MOV.r2 = x => Math.round(x * 100) / 100;
-MOV.media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-MOV.mediana = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
-MOV.de = a => { const m = MOV.media(a); return a.length > 1 ? Math.sqrt(MOV.media(a.map(x => (x - m) ** 2))) : 0; };
-
-/* techo de cada E (% del recorrido calibrado) y su multiplicador de Combustible */
-MOV.TECHO = { E1: 30, E2: 50, E3: 80, E4: 100, E5: 100 };
-MOV.MULT_E = { E1: 0.3, E2: 0.5, E3: 0.8, E4: 1, E5: 1.1 };
-MOV.FACT = { ini: 0.05, mit: 0.15, fin: 0.2, fuera: 0 };   // pulso sin repetición, según la zona (también el enfriamiento)
-MOV.COMPLETO = 95;                                          // 95 % del techo ya cuenta como llegar
-MOV.zona = p => p == null ? 'fuera' : (p < -20 || p > 120) ? 'fuera' : p <= 15 ? 'ini' : p >= 85 ? 'fin' : 'mit';
-/* factor de una repetición: amp = % de su techo. E1–E4: llegar = ×1. E5: llegar = ×0,9 y el rebote suma 0,1 */
-MOV.factorRep = (amp, rebote, e) => {
-  if (amp < 30) return 0;
-  const lin = 0.3 + (Math.min(amp, MOV.COMPLETO) - 30) / (MOV.COMPLETO - 30) * 0.6;
-  if (e === 'E5') return MOV.r2(Math.min(1, (amp >= MOV.COMPLETO ? 0.9 : lin) + (rebote ? 0.1 : 0)));
-  return amp >= MOV.COMPLETO ? 1 : MOV.r2(lin);
-};
-/* rotación exigida (% de la calibrada) según la velocidad: 100 % hasta 20/min, baja en línea recta hasta 30 % a 120/min */
-MOV.rotExigida = v => v <= 20 ? 100 : v >= 120 ? 30 : 100 - (v - 20) / 100 * 70;
-MOV.factorRot = (rotPct, v) => { const ex = MOV.rotExigida(v); return MOV.r2(0.5 + 0.5 * Math.min(1, Math.max(0, rotPct) / ex)); };
-
-/* ---------- orientación: gravedad estimada en el marco del celular ---------- */
-MOV.Orient = class {
-  constructor(k) { this.k = k || 0.02; this.g = null; }
-  /* dt en s, w = [x, y, z] en °/s (ya sin sesgo), a = [x, y, z] aceleración con gravedad */
-  paso(dt, w, a) {
-    if (!this.g) { this.g = MOV.unit(a); return this.g; }
-    const wr = [w[0] * MOV.RAD, w[1] * MOV.RAD, w[2] * MOV.RAD], c = MOV.cruz(wr, this.g);
-    let g = [this.g[0] - c[0] * dt, this.g[1] - c[1] * dt, this.g[2] - c[2] * dt];
-    const au = MOV.unit(a), k = Math.min(1, this.k * dt * 60);   // corrección por la aceleración (~0,8 s)
-    g = [g[0] * (1 - k) + au[0] * k, g[1] * (1 - k) + au[1] * k, g[2] * (1 - k) + au[2] * k];
-    this.g = MOV.unit(g); return this.g;
-  }
-};
-/* lectura de devicemotion → { w:[x,y,z] °/s, a:[x,y,z] } (rotationRate: beta = eje x, gamma = eje y, alpha = eje z) */
-MOV.deEvento = e => {
-  const r = e.rotationRate || {}, a = e.accelerationIncludingGravity || {};
-  if (r.alpha == null || a.x == null) return null;
-  return { w: [+r.beta || 0, +r.gamma || 0, +r.alpha || 0], a: [+a.x || 0, +a.y || 0, +a.z || 0] };
-};
-
-/* ---------- calibración ---------- */
-/* quieto: [{w, a}] de la posición inicial y de la final (3 s cada una); trans: [{t, x}] lecturas del paso de una a otra
-   (para saber en qué sentido da el teléfono el giro). Da la geometría para pasar gravedad → %. */
-MOV.calibrar = function (ini, fin, trans) {
-  if (!ini.length || !fin.length) return { ok: false, motivo: 'faltan lecturas' };
-  const prom = (L, k) => [0, 1, 2].map(i => MOV.media(L.map(x => x[k][i])));
-  const sesgo = prom(ini, 'w');
-  const gI = MOV.unit(prom(ini, 'a')), gF = MOV.unit(prom(fin, 'a'));
-  const ruido = MOV.de(ini.map(x => MOV.norma([x.w[0] - sesgo[0], x.w[1] - sesgo[1], x.w[2] - sesgo[2]])));
-  const c = MOV.dot(gI, gF), u0 = [gF[0] - gI[0] * c, gF[1] - gI[1] * c, gF[2] - gI[2] * c];
-  const nu = MOV.norma(u0), ang = Math.atan2(nu, c) / MOV.RAD;
-  const out = { gI: gI, gF: gF, u: nu > 1e-6 ? MOV.unit(u0) : [0, 0, 0], ang: MOV.r1(ang), sesgo: sesgo.map(MOV.r2), ruido: MOV.r2(ruido) };
-  out.signo = trans && trans.length > 10 ? MOV.signoGiro(trans, gI, gF, sesgo) : 1;
-  out.ok = ang >= 3; if (!out.ok) out.motivo = 'entre la inicial y la final casi no cambia la inclinación (' + MOV.r1(ang) + '°)';
-  return out;
-};
-/* integra solo el giro desde la inicial con los dos signos posibles: el que termina más cerca de la final es el del teléfono */
-MOV.signoGiro = function (trans, gI, gF, sesgo) {
-  const fin = sg => {
-    let g = gI.slice();
-    for (let i = 1; i < trans.length; i++) {
-      const dt = Math.min(0.25, trans[i].t - trans[i - 1].t), w = trans[i].x.w.map((v, k) => (v - sesgo[k]) * sg * MOV.RAD), c = MOV.cruz(w, g);
-      g = MOV.unit([g[0] - c[0] * dt, g[1] - c[1] * dt, g[2] - c[2] * dt]);
-    }
-    return MOV.dot(g, gF);
-  };
-  return fin(1) >= fin(-1) ? 1 : -1;
-};
-/* % de posición: ángulo recorrido desde la inicial hacia la final, sobre el ángulo calibrado */
-MOV.pos = (cal, g) => { const th = Math.atan2(MOV.dot(g, cal.u), MOV.dot(g, cal.gI)) / MOV.RAD; return th / cal.ang * 100; };
-
-/* =====================================================================
-   Detector: recibe cada lectura y devuelve eventos.
-   o = { cal, quietoS (2), umbralQ (°/s, por defecto según el ruido), rotMax (° calibrados, opcional) }
-   eventos: {k:'rep', rep} · {k:'quieto'} (quietud ≥ quietoS, ya armada) · {k:'mueve'} · {k:'pausa', pausa}
-   ===================================================================== */
-MOV.Detector = class {
-  constructor(o) {
-    this.o = Object.assign({ quietoS: 2, umbralQ: null, rotMax: null, reboteMax: 0.2, velQuieta: 25, pausaMin: 0.5, guardaHz: 30 }, o);
-    const c = this.o.cal;
-    this.umbralQ = this.o.umbralQ || Math.max(8, (c && c.ruido ? c.ruido * 4 : 0) + 4);
-    this.or = new MOV.Orient(); this.t = null;
-    this.e = 'E4'; this.techo = 100;
-    this.p = null; this.pf = []; this.wsm = 0; this.phi = 0;
-    this.est = 'espera'; this.min = null; this.cur = null;
-    this.reps = []; this.pausas = []; this.quietoDesde = null; this.armado = false; this.enQuieto = false; this.mueveDesde = null;
-    this.q = null; this.crudo = []; this.ultCrudo = -1; this.huecos = [];
-  }
-  setE(e) { this.e = e; this.techo = MOV.TECHO[e] || 100; }
-  /* t en s (reloj de la sesión), x = {w, a} */
-  agregar(t, x) {
-    const ev = [], O = this.o, cal = O.cal;
-    const dt = this.t == null ? 1 / 60 : Math.max(0.001, Math.min(0.25, t - this.t));
-    if (this.t != null && t - this.t > 0.5) this.huecos.push({ t: MOV.r1(this.t), s: MOV.r1(t - this.t) });
-    this.t = t;
-    const s = cal.sesgo, w = [x.w[0] - s[0], x.w[1] - s[1], x.w[2] - s[2]], sg = cal.signo || 1;
-    const g = this.or.paso(dt, sg === 1 ? w : [-w[0], -w[1], -w[2]], x.a), p = MOV.pos(cal, g);
-    // suavizado corto de la posición (3 lecturas) y de la velocidad angular (~0,25 s)
-    this.pf.push([t, p]); if (this.pf.length > 400) this.pf.splice(0, 200);
-    const ult = this.pf.slice(-3), ps = MOV.media(ult.map(z => z[1]));
-    this.p = ps;
-    const wm = MOV.norma(w), a = Math.min(1, dt / 0.25); this.wsm += (wm - this.wsm) * a;
-    // rotación alrededor de la vertical calibrada (filtro de paso alto de ~5 s para no derivar)
-    const wv = MOV.dot(w, cal.gI); this.phi = this.phi * (1 - Math.min(1, dt / 5)) + wv * dt;
-    // crudo a ~30 por s: [t, p, |w|, rot]
-    if (t - this.ultCrudo >= 1 / O.guardaHz - 1e-6) { this.ultCrudo = t; this.crudo.push([MOV.r2(t), MOV.r1(ps), MOV.r1(wm), MOV.r1(this.phi)]); }
-    this._reps(t, ps, ev);
-    this._quietud(t, ps, ev);
-    return ev;
-  }
-  _reps(t, p, ev) {
-    const T = this.techo, sub = Math.max(6, T * 0.45), hist = Math.max(4, T * 0.2);
-    if (this.est === 'reinicio') { if (p < Math.min(15, T * 0.5)) { this.est = 'espera'; this.min = { t, p, phi: this.phi }; } return; }
-    if (this.est === 'espera' || this.est === 'bajando') {
-      if (!this.min || p < this.min.p) this.min = { t, p, phi: this.phi };
-      if (p > sub && p > this.min.p + hist) { this.est = 'subiendo'; const f0 = this.min.phi != null ? this.min.phi : this.phi; this.cur = { t0: this.min.t, p0: this.min.p, pico: p, tp: t, phiMin: Math.min(f0, this.phi), phiMax: Math.max(f0, this.phi) }; }
-    } else if (this.est === 'subiendo') {
-      const c = this.cur;
-      if (this.phi < c.phiMin) c.phiMin = this.phi; if (this.phi > c.phiMax) c.phiMax = this.phi;
-      if (p > c.pico) { c.pico = p; c.tp = t; }
-      if (p < c.pico - Math.max(hist, (c.pico - c.p0) * 0.6)) {
-        // rebote: tiempo casi quieto alrededor del pico (velocidad de la posición < velQuieta %/s · techo/100)
-        const S = this.pf, vq = this.o.velQuieta * Math.max(0.3, T / 100);
-        let k = S.length - 1; while (k > 0 && S[k][0] > c.tp) k--;
-        const vel = i => { const i0 = Math.max(0, i - 2), i1 = Math.min(S.length - 1, i + 2); return S[i1][0] > S[i0][0] ? (S[i1][1] - S[i0][1]) / (S[i1][0] - S[i0][0]) : 0; };
-        let a = c.tp, b = c.tp;
-        for (let i = k; i >= 0 && S[i][0] >= c.t0; i--) { if (Math.abs(vel(i)) < vq) a = S[i][0]; else break; }
-        for (let i = k; i < S.length; i++) { if (Math.abs(vel(i)) < vq) b = S[i][0]; else break; }
-        const arriba = b - a, amp = Math.max(0, c.pico) / T * 100;
-        // salida: último momento antes del pico en que estaba cerca del fondo (10 % del recorrido) = el talón despega
-        const umb = c.p0 + (c.pico - c.p0) * 0.1; let ts = c.t0;
-        for (let i = k; i >= 0 && S[i][0] >= c.t0; i--) { if (S[i][1] <= umb) { ts = S[i][0]; break; } }
-        const r = { t0: MOV.r2(c.t0), ts: MOV.r2(ts), tp: MOV.r2(c.tp), t1: MOV.r2(t), e: this.e, pico: MOV.r1(c.pico), amp: MOV.r1(Math.min(amp, 999)),
-          arriba: MOV.r2(arriba), rebote: arriba < this.o.reboteMax && amp >= 85, rotDeg: MOV.r1(c.phiMax - c.phiMin) };
-        if (this.o.rotMax) r.rot = MOV.r1(r.rotDeg / this.o.rotMax * 100);
-        r.factor = MOV.factorRep(r.amp, r.rebote, this.e);
-        if (r.amp >= 30) { this.reps.push(r); ev.push({ k: 'rep', rep: r }); if (!this.armado) this.armado = true; }
-        this.est = 'bajando'; this.min = { t, p, phi: this.phi };
-      }
-    }
-  }
-  /* quieto = casi sin giro Y la posición casi no cambia en el último segundo (las repeticiones cortas de E1 giran poco) */
-  _rango(t) { const F = this.pf; let lo = Infinity, hi = -Infinity; for (let i = F.length - 1; i >= 0 && F[i][0] >= t - 1; i--) { if (F[i][1] < lo) lo = F[i][1]; if (F[i][1] > hi) hi = F[i][1]; } return hi - lo; }
-  _quietud(t, p, ev) {
-    const rg = this._rango(t), rq = Math.max(4, this.techo * 0.2);
-    const quieto = this.wsm < this.umbralQ && rg < rq;
-    if (quieto) {
-      this.mueveDesde = null;
-      if (this.quietoDesde == null) { this.quietoDesde = t; this.q = { t0: t, ps: [] }; }
-      this.q.ps.push(p); this.q.t1 = t;
-      if (this.armado && !this.enQuieto && t - this.quietoDesde >= this.o.quietoS) { this.enQuieto = true; ev.push({ k: 'quieto', t: MOV.r2(this.quietoDesde), p: MOV.r1(p) }); }
-    } else if (this.wsm > this.umbralQ * 1.5 || rg > rq * 1.5) {
-      if (this.q) { const q = this.q; this.q = null; if (q.t1 - q.t0 >= this.o.pausaMin && !this.enQuieto) { const pm = MOV.media(q.ps); const pa = { t0: MOV.r2(q.t0), s: MOV.r1(q.t1 - q.t0), p: Math.round(pm), zona: MOV.zona(pm) }; this.pausas.push(pa); ev.push({ k: 'pausa', pausa: pa }); } }
-      this.quietoDesde = null;
-      if (this.enQuieto) {
-        if (this.mueveDesde == null) this.mueveDesde = t;
-        if (t - this.mueveDesde >= 0.4) { this.enQuieto = false; this.mueveDesde = null; ev.push({ k: 'mueve', t: MOV.r2(t) }); }
-      }
-    }
-  }
-  /* al empezar un enfriamiento: lo que venga no cuenta como repetición hasta volver a la inicial */
-  enfriando() { this.est = 'reinicio'; this.cur = null; }
-};
-
-/* =====================================================================
-   Puntaje y resumen de la sesión (se calcula al final, y en vivo por pulso)
-   pulsos: [{t (s), r, e}] del metrónomo · enfrs: [{t0, t1}] (s) · base: Combustible del pulso sin movimiento (H × variedades)
-   ===================================================================== */
-MOV.puntaje = function (reps, pulsos, posEn, enfrs, base, ro) {
-  const out = { pulsos: pulsos.length, conRep: 0, sinRep: { ini: 0, mit: 0, fin: 0, fuera: 0 }, enfr: { ini: 0, mit: 0, fin: 0, fuera: 0 }, comb: 0, porE: {} };
-  let j = 0;
-  for (let i = 0; i < pulsos.length; i++) {
-    const P = pulsos[i], a = P.t, b = i + 1 < pulsos.length ? Math.min(pulsos[i + 1].t, a + 60 / P.r * 1.5) : a + 60 / P.r;
-    while (j < reps.length && reps[j].tp < a) j++;
-    let f;
-    if (j < reps.length && reps[j].tp >= a && reps[j].tp < b) {
-      const R = reps[j]; j++; out.conRep++;
-      f = R.factor * (MOV.MULT_E[P.e] || 1);
-      if (ro && R.rot != null) f *= MOV.factorRot(R.rot, P.r);
-    } else { const z = MOV.zona(posEn((a + b) / 2)); out.sinRep[z]++; f = MOV.FACT[z]; }
-    out.comb += f * base;
-    const k = P.e || '—'; out.porE[k] = (out.porE[k] || 0) + f * base;
-  }
-  // enfriamiento: pulsos virtuales al ritmo de ese momento, según la zona en que lo sostuviste
-  (enfrs || []).forEach(E => {
-    const r = E.r || 30, n = Math.floor((E.t1 - E.t0) * r / 60);
-    for (let i = 0; i < n; i++) { const z = MOV.zona(posEn(E.t0 + (i + 0.5) * 60 / r)); out.enfr[z]++; out.comb += MOV.FACT[z] * base; }
-  });
-  out.comb = Math.round(out.comb * 10) / 10;
-  Object.keys(out.porE).forEach(k => out.porE[k] = Math.round(out.porE[k] * 10) / 10);
-  return out;
-};
-/* desfase de cada repetición con el pulso más cercano (salida = el talón despega del fondo) */
-MOV.seguimiento = function (reps, pulsos) {
-  if (!reps.length || !pulsos.length) return null;
-  const T = pulsos.map(p => p.t); let j = 0; const d = [], rel = [];
-  reps.forEach(R => {
-    const ts = R.ts != null ? R.ts : R.t0;
-    while (j + 1 < T.length && Math.abs(T[j + 1] - ts) <= Math.abs(T[j] - ts)) j++;
-    const P = pulsos[j], iv = 60 / P.r, x = ts - P.t;
-    if (Math.abs(x) <= iv / 2) { d.push(x); rel.push(Math.abs(x) / iv); }
-  });
-  if (!d.length) return null;
-  return { n: d.length, desfaseMedioMs: Math.round(MOV.media(d) * 1000), absMedioMs: Math.round(MOV.media(d.map(Math.abs)) * 1000), dentro10: Math.round(rel.filter(x => x <= 0.1).length / rel.length * 100), dentro25: Math.round(rel.filter(x => x <= 0.25).length / rel.length * 100) };
-};
-/* cuánto tarda en volver la amplitud tras cada enfriamiento: 3 repeticiones seguidas ≥ 90 % del promedio de las 10 anteriores (mismo techo) */
-MOV.vueltaAmp = function (reps, enfrs) {
-  return (enfrs || []).map(E => {
-    const antes = reps.filter(r => r.tp < E.t0).slice(-10), desp = reps.filter(r => r.t0 >= E.t1);
-    if (antes.length < 3) return { t0: E.t0, vuelta: null, motivo: 'pocas repeticiones antes' };
-    const ref = MOV.media(antes.map(r => r.amp)) * 0.9; let seguidas = 0;
-    for (const r of desp) { seguidas = r.amp >= ref ? seguidas + 1 : 0; if (seguidas >= 3) return { t0: E.t0, ref: MOV.r1(ref), vuelta: MOV.r1(r.tp - E.t1) }; }
-    return { t0: E.t0, ref: MOV.r1(ref), vuelta: null, motivo: 'no volvió' };
-  });
-};
-MOV.resumen = function (reps, pausas) {
-  const amps = reps.map(r => r.amp), per = reps.slice(1).map((r, i) => r.tp - reps[i].tp).filter(x => x < 6);
-  const m = MOV.media(amps), mp = MOV.media(per);
-  return { reps: reps.length, ampMedia: m == null ? null : MOV.r1(m), ampCV: amps.length > 1 ? MOV.r1(MOV.de(amps) / m * 100) : null,
-    porMin: mp ? MOV.r1(60 / mp) : null, ritmoCV: per.length > 1 ? MOV.r1(MOV.de(per) / mp * 100) : null,
-    rebotes: reps.filter(r => r.rebote).length, rotMedia: reps.some(r => r.rot != null) ? MOV.r1(MOV.media(reps.filter(r => r.rot != null).map(r => r.rot))) : null,
-    pausas: pausas.length, pausasS: MOV.r1(pausas.reduce((a, x) => a + x.s, 0)) };
-};
 
 
 </script>
 <script>
 /* =====================================================================
    GDB talón · interfaz del celular (Huawei P30 Lite / Motorola g84, Chrome, https)
-   Sin contenido: metrónomo, sonido de respiración, frases grabadas y el sensor de movimiento en el tobillo.
+   v0.2: sin sensor ni contenido. Metrónomo, la E en pantalla, sonido de respiración y frases grabadas; un toque = tipo 2.
    ===================================================================== */
 'use strict';
 const $ = id => document.getElementById(id);
@@ -1069,8 +852,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 const PRUEBA = /[?&]prueba=1/.test(location.search);   // solo para las pruebas automáticas: cuentas más cortas
 const f1 = x => x == null ? '—' : (Math.round(x * 10) / 10).toLocaleString('es-DO');
 const hoyKey = () => G.diaKey(Date.now());
-const AJ_DEF = { vol: { general: 90, metro: 70, resp: 40, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, resp: true, quietoS: 2, sens: 1, verDatos: true, sonResp: 'agua' };
-const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {} };
+const AJ_DEF = { vol: { general: 90, metro: 70, resp: 40, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, resp: true, verDatos: true, sonResp: 'agua', retraso: 0 };
+const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set() };
 let equipo = '';
 if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['model']).then(v => { equipo = v.model || ''; }).catch(() => { });
 
@@ -1228,18 +1011,6 @@ const WL = {
   soltar() { try { if (WL.w) WL.w.release(); } catch (e) { } WL.w = null; }
 };
 
-/* ---------------------------- sensor ---------------------------- */
-const SEN = {
-  fn: null, ultimo: 0, n: 0,
-  escuchar(cb) {
-    SEN.parar();
-    SEN.fn = e => { const x = MOV.deEvento(e); if (!x) return; SEN.ultimo = performance.now(); SEN.n++; cb(SEN.ultimo, x); };
-    window.addEventListener('devicemotion', SEN.fn);
-  },
-  parar() { if (SEN.fn) window.removeEventListener('devicemotion', SEN.fn); SEN.fn = null; },
-  async permiso() { try { if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch (e) { } }
-};
-
 /* ---------------------------- carpetas (sesiones y lecturas de Respiración) ---------------------------- */
 async function permisoDe(h, modo, pedir) {
   if (!h) return false;
@@ -1260,10 +1031,14 @@ const DIR = {
     let n = 0;
     for await (const [nm, h] of A.dir.h.entries()) {
       if (h.kind !== 'file' || !/^gdbt-sesion_.*\.json$/i.test(nm)) continue;
-      try { const s = JSON.parse(await (await h.getFile()).text()); if (G.esV4(s) && !A.ses.some(x => x.id === s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { }
+      try { const s = JSON.parse(await (await h.getFile()).text()); if (G.esV4(s) && !A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { }
     }
     if (n) recalcular();
     return n;
+  },
+  async borrar(nombre) {
+    if (!A.dir.h || !(await DIR.permiso(true))) return false;
+    try { await A.dir.h.removeEntry(nombre); return true; } catch (e) { return false; }
   },
   async escribir(nombre, texto) {
     if (!A.dir.h || !(await DIR.permiso(true))) return false;
@@ -1316,7 +1091,7 @@ const LECT = {
     const d = A.lect.datos && A.lect.datos.dias, H = LECT.hoy(); if (!d || !H || !H.vfc) return null;
     const prev = Object.keys(d).filter(k => k < hoyKey() && d[k].vfc && d[k].vfc.prot === H.vfc.prot).sort().slice(-7).map(k => d[k].vfc.ln);
     const o = Object.assign({}, H.vfc, { n: prev.length });
-    if (prev.length >= 3) { const m = MOV.media(prev), s = MOV.de(prev); o.m = m; o.s = s; o.cat = H.vfc.ln > m + s ? 'encima de tu rango' : H.vfc.ln < m - s ? 'debajo de tu rango' : 'dentro de tu rango'; }
+    if (prev.length >= 3) { const m = prev.reduce((x, y) => x + y, 0) / prev.length, s = Math.sqrt(prev.reduce((x, y) => x + (y - m) ** 2, 0) / prev.length); o.m = m; o.s = s; o.cat = H.vfc.ln > m + s ? 'encima de tu rango' : H.vfc.ln < m - s ? 'debajo de tu rango' : 'dentro de tu rango'; }
     return o;
   }
 };
@@ -1324,48 +1099,39 @@ const LECT = {
 /* ---------------------------- historial y mapa ---------------------------- */
 function recalcular() { A.st = G.reconstruir(A.ses, null, Date.now()); }
 function manana() { const H = LECT.hoy(); return H && H.rigidez != null ? { rigidez: H.rigidez } : null; }
-
 /* =====================================================================
-   SESIÓN
+   SESIÓN (v0.2: sin sensor. Un toque = tipo 2; un toque en el enfriamiento = «Se fue»)
    ===================================================================== */
+const MULT_E = { E1: 0.3, E2: 0.5, E3: 0.8, E4: 1, E5: 1.1 };   // Combustible por pulso según la E que toca
+const TECHO_TXT = { E1: '0–30 %', E2: '0–50 %', E3: '0–80 %', E4: '0–100 %', E5: '100 % con rebote' };
 const SES = {
-  s: null,   // { cfg, tipo, seed, inicioEpoch, base (performance.now del t=0), motor, det, cal, acts, pulsos, enfr, huecos, ... }
+  s: null,
   rnd(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; },
   motorDe(cfg, seed) { return new G.Motor(Object.assign({}, cfg, { rnd: SES.rnd(seed) }), 0); },
   rel: () => performance.now() - SES.s.base,
-  /* empieza: cfg del motor, tipo, calibración y variedades declaradas */
-  empezar(prep, cal) {
+  empezar(prep) {
     const seed = (Math.random() * 4294967295) >>> 0, cfg = Object.assign({}, prep.cfg, { cicloS: A.aj.pacer.inh + A.aj.pacer.exh });
-    const s = SES.s = { cfg: cfg, tipo: prep.tipo, seed: seed, inicioEpoch: Date.now(), base: performance.now(), cal: cal, acts: [], pulsos: [], huecos: [], resp: prep.resp, vars: prep.vars,
-      id: 'gdbt-' + Date.now().toString(36) + '-' + seed.toString(36).slice(0, 4), ultGuardado: 0, ocultoDesde: null, chunk: 0, crudoGuardado: 0, faseAnt: 'run', fin: false };
-    s.motor = SES.motorDe(cfg, seed);
-    s.det = SES.detector(cal);
+    SES.s = { cfg: cfg, tipo: prep.tipo, seed: seed, inicioEpoch: Date.now(), base: performance.now(), acts: [], pulsos: [], huecos: [], resp: prep.resp, vars: prep.vars,
+      id: 'gdbt-' + Date.now().toString(36) + '-' + seed.toString(36).slice(0, 4), ultGuardado: 0, ocultoDesde: null, faseAnt: 'run', fin: false };
+    SES.s.motor = SES.motorDe(cfg, seed);
     SES.arrancar();
-  },
-  detector(cal) {
-    const d = new MOV.Detector({ cal: cal, quietoS: A.aj.quietoS, rotMax: cal.rotMax || null });
-    d.umbralQ *= A.aj.sens; return d;
   },
   arrancar() {
     const s = SES.s;
     A.vista = 'sesion'; render();
     WL.pedir(); AU.iniciar();
     if (s.resp) AU.aireIniciar(performance.now());
-    SEN.escuchar((ms, x) => SES.muestra(ms, x));
     s.loop = setInterval(SES.bucle, 40);
-    SES.bucle();
+    SES.bucle(); SES.anim();
   },
-  muestra(ms, x) {
+  /* el toque: tipo 2 mientras suena el metrónomo, «Se fue» durante el enfriamiento */
+  tocar() {
     const s = SES.s; if (!s || s.fin) return;
-    const t = (ms - s.base) / 1000;
-    s.det.setE(s.motor.e || 'E4');
-    const ev = s.det.agregar(t, x);
-    for (const e of ev) {
-      if (e.k === 'quieto' && (s.motor.fase === 'run' || s.motor.fase === 'prueba')) SES.act('t2');
-      else if (e.k === 'mueve' && s.motor.fase === 'enfr') SES.act('seFue');
-    }
+    const f = s.motor.fase;
+    if (f === 'run' || f === 'prueba') SES.act('t2');
+    else if (f === 'enfr') SES.act('seFue');
   },
-  /* acciones del motor: se anotan con la hora que usó el motor, para poder reconstruirlo igual si se cierra la app */
+  /* acciones del motor: se anotan con la hora que usó el motor, para reconstruirlo igual si se cierra la app */
   act(k) {
     const s = SES.s, m = s.motor, t = Math.max(SES.rel(), m.t);
     let r = false;
@@ -1373,61 +1139,81 @@ const SES = {
     if (!r) return false;
     s.acts.push({ k: k, t: Math.round(m.t) });
     if (k === 't2') SES.alEnfriar(); else if (k === 'seFue') SES.alSalirEnfr();
-    SES.guardarActiva(true);
+    SES.pintar(); SES.guardarActiva();
     return true;
   },
   alEnfriar() {
     const s = SES.s, n = s.motor.enfrN;
-    if (s.motor.fase !== 'enfr') return;   // el 11.º tipo 2 termina la sesión
-    s.det.enfriando();
-    // frase de entrada, después el anuncio y el número; el sonido de aire empieza el ciclo desde ahora
+    if (s.motor.fase !== 'enfr') return;
     const t0 = AU.ctx ? AU.ctx.currentTime + 0.05 : 0;
     let d = AU.frase('entrada', t0); d = d ? d + 0.2 : 0;
     const da = AU.frase('anuncio', t0 + d); d += da ? da + 0.15 : 0;
-    const tNum = performance.now() + d * 1000;
     setTimeout(() => AU.decir(String(n), n), d * 1000);
-    AU.ocupadoHasta = tNum + 1200;
+    AU.ocupadoHasta = performance.now() + d * 1000 + 1200;
     AU.frasesEnfr = true;
     AU.aireIniciar(performance.now());
-    SES.flash(n);
   },
-  alSalirEnfr() {
-    const s = SES.s; AU.frasesEnfr = false;
-    if (!s.resp) AU.aireParar(); else AU.aireIniciar(performance.now());
-    AU.pip(2, 1200);
-  },
-  flash(n) { const d = $('sNum'); if (!d) return; d.textContent = n; d.classList.add('ver'); clearTimeout(SES.flashT); SES.flashT = setTimeout(() => d.classList.remove('ver'), 4000); },
+  alSalirEnfr() { const s = SES.s; AU.frasesEnfr = false; if (!s.resp) AU.aireParar(); else AU.aireIniciar(performance.now()); AU.pip(2, 1200); },
   bucle() {
     const s = SES.s; if (!s || s.fin) return;
     const m = s.motor, ahora = SES.rel();
     const P = m.avanzar(ahora + 120);   // 120 ms de anticipación para el sonido
-    for (const b of P) { s.pulsos.push({ t: Math.round(b.t) / 1000, r: b.r, e: b.e }); if (b.t >= ahora - 80) AU.clic(s.base + b.t, b.e); }
+    for (const b of P) {
+      s.pulsos.push({ t: Math.round(b.t) / 1000, r: b.r, e: b.e });
+      if (b.t >= ahora - 80) { AU.clic(s.base + b.t, b.e); SES.destello(b.t - ahora + (A.aj.retraso || 0), b.e); }
+    }
     if (s.faseAnt === 'enfr' && m.fase === 'prueba') { AU.frasesEnfr = false; if (!s.resp) AU.aireParar(); AU.pip(2, 1200); }   // terminaron los 10 ciclos
+    if (s.faseAnt !== m.fase) SES.pintar();
     s.faseAnt = m.fase;
     while (m.avisos.length) SES.avisoMotor(m.avisos.shift());
     AU.progAire();
-    SES.pintar();
+    SES.datos();
     if (m.fase === 'fin') { SES.cerrar(); return; }
-    if (performance.now() - s.ultGuardado > 2000) SES.guardarActiva(false);
+    if (performance.now() - s.ultGuardado > 2000) SES.guardarActiva();
+  },
+  /* la E que toca brilla con cada clic (con el retraso de los audífonos) */
+  destello(enMs, e) {
+    setTimeout(() => { const d = $('e_' + e); if (!d) return; d.classList.add('pulso'); setTimeout(() => d.classList.remove('pulso'), 160); }, Math.max(0, enMs));
   },
   avisoMotor(a) {
-    if (a.k === 'entrada') AU.decir(a.e.replace('E', 'E '), +String(a.e).slice(1));
-    else if (a.k === 'sube') { AU.tono(988, AU.ctx.currentTime + 0.05, 0.15, 'aviso', 0.5); AU.tono(1319, AU.ctx.currentTime + 0.2, 0.2, 'aviso', 0.5); }
+    if (a.k === 'entrada') { AU.decir(a.e.replace('E', 'E ')); SES.pintar(); }
+    else if (a.k === 'sube') { AU.tono(988, AU.ctx.currentTime + 0.05, 0.15, 'aviso', 0.5); AU.tono(1319, AU.ctx.currentTime + 0.2, 0.2, 'aviso', 0.5); setTimeout(() => AU.decir('Sube a ' + (a.r || SES.s.motor.velAct())), 450); }
     else if (a.k === 'cierre') AU.ok();
   },
+  /* pantalla: la lista de E (la que toca resaltada) o el enfriamiento (número y barra de respiración) */
   pintar() {
-    const s = SES.s, m = s.motor, d = $('sDatos'); if (!d) return;
-    if (!A.aj.verDatos) { d.textContent = ''; return; }
-    const E = m.enfrEstado();
-    d.innerHTML = (m.fase === 'enfr' ? 'Enfriamiento ' + m.enfrN + ' · ciclo ' + (E ? E.ciclo : '') + '/10' : (m.e || '') + ' · ' + m.velAct() + '/min')
-      + '<br>' + s.det.reps.length + ' rep · ' + m.enfrN + ' enfr · ' + G.mmss(m.seg());
+    const s = SES.s; if (!s) return;
+    const m = s.motor, enfr = m.fase === 'enfr';
+    const L = $('sLista'), E = $('sEnfr'); if (!L || !E) return;
+    L.hidden = enfr; E.hidden = !enfr;
+    G.ENTRADAS.forEach(e => { const d = $('e_' + e); if (d) d.classList.toggle('act', m.e === e); });
+    if (enfr) $('sNumE').textContent = m.enfrN;
+    SES.datos();
   },
-  /* pantalla apagada: el sensor se detiene. Alarma, el motor se pausa y queda el hueco anotado */
+  datos() {
+    const s = SES.s, d = $('sDatos'); if (!s || !d) return;
+    const m = s.motor, n = m.enfrN;
+    d.innerHTML = (A.aj.verDatos ? m.velAct() + '/min · ' + G.mmss(m.seg()) + ' · ' : '') + '<b>' + n + '/' + G.META_ENFR + '</b> enfriamientos';
+    const E = m.enfrEstado(), f = $('sFase'); if (E && f) f.textContent = 'Ciclo ' + E.ciclo + ' de ' + G.CICLOS;
+  },
+  /* barra de respiración del enfriamiento: sube al inhalar, baja al exhalar (mismo reloj que el sonido) */
+  anim() {
+    const s = SES.s; if (!s || s.fin) return;
+    const b = $('sBarra');
+    if (b && s.motor.fase === 'enfr' && AU.ciclo0 != null) {
+      const p = A.aj.pacer, c = (p.inh + p.exh) * 1000, x = ((performance.now() - AU.ciclo0) % c + c) % c;
+      const v = x < p.inh * 1000 ? x / (p.inh * 1000) : 1 - (x - p.inh * 1000) / (p.exh * 1000);
+      b.style.height = Math.round(8 + v * 92) + '%';
+      const t = $('sResp'); if (t) t.textContent = x < p.inh * 1000 ? 'Inhala' : 'Exhala';
+    }
+    requestAnimationFrame(SES.anim);
+  },
+  /* pantalla apagada: alarma, el motor se pausa y queda el hueco anotado */
   oculto() {
     const s = SES.s; if (!s || s.fin) return;
     AU.alarma(); AU.mudo = true; s.ocultoDesde = SES.rel();
     if (s.motor.fase !== 'pausa') SES.act('pausa');
-    SES.guardarActiva(true);
+    SES.guardarActiva();
   },
   visible() {
     const s = SES.s; if (!s || s.fin || s.ocultoDesde == null) return;
@@ -1437,28 +1223,19 @@ const SES = {
     if (s.motor.fase === 'pausa') SES.act('pausa');
     AU.pip(1, 900);
   },
-  /* lo que se guarda en el teléfono para seguir si se cierra la app */
-  async guardarActiva(forzar) {
+  async guardarActiva() {
     const s = SES.s; if (!s) return; s.ultGuardado = performance.now();
-    const o = { v: 1, id: s.id, cfg: s.cfg, tipo: s.tipo, seed: s.seed, inicioEpoch: s.inicioEpoch, cal: s.cal, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos,
-      resp: s.resp, vars: s.vars, ultimo: Math.round(SES.rel()), ultimoEpoch: Date.now(), reps: s.det.reps, pausas: s.det.pausas, chunks: s.chunk };
-    try {
-      const C = s.det.crudo;
-      if (C.length - s.crudoGuardado >= 300 || forzar) { await DB.put('crudo', C.slice(s.crudoGuardado), s.id + ':' + s.chunk); s.crudoGuardado = C.length; s.chunk++; o.chunks = s.chunk; }
-      await DB.put('kv', o, 'activa');
-    } catch (e) { }
+    const o = { v: 2, id: s.id, cfg: s.cfg, tipo: s.tipo, seed: s.seed, inicioEpoch: s.inicioEpoch, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos,
+      resp: s.resp, vars: s.vars, ultimo: Math.round(SES.rel()), ultimoEpoch: Date.now(), enfrN: s.motor.enfrN };
+    try { await DB.put('kv', o, 'activa'); } catch (e) { }
   },
-  async crudoDe(id, n) { let L = []; for (let i = 0; i < n; i++) { const c = await DB.get('crudo', id + ':' + i); if (c) L = L.concat(c); } return L; },
-  async borrarCrudo(id, n) { for (let i = 0; i < n + 1; i++) await DB.del('crudo', id + ':' + i).catch(() => { }); },
   /* rehace la sesión guardada: el motor se reconstruye con las mismas acciones; el hueco entra como pausa */
-  async recuperar(o, seguir) {
+  recuperar(o, seguir) {
     const m = SES.motorDe(o.cfg, o.seed);
     for (const a of o.acts) { if (a.k === 't2') m.tipo2(a.t); else if (a.k === 'seFue') m.seFue(a.t); else if (a.k === 'pausa') m.pausa(a.t); else if (a.k === 'terminar') m.terminar('manual', a.t); }
     if (m.fase !== 'fin') m.avanzar(o.ultimo);
-    const det = SES.detector(o.cal); det.reps = o.reps || []; det.pausas = o.pausas || []; det.armado = det.reps.length > 0;
-    const crudo = await SES.crudoDe(o.id, o.chunks || 0); det.crudo = crudo;
-    const s = SES.s = { cfg: o.cfg, tipo: o.tipo, seed: o.seed, inicioEpoch: o.inicioEpoch, cal: o.cal, acts: o.acts.slice(), pulsos: o.pulsos || [], huecos: o.huecos || [], resp: o.resp, vars: o.vars,
-      id: o.id, motor: m, det: det, ultGuardado: 0, ocultoDesde: null, chunk: o.chunks || 0, crudoGuardado: crudo.length, faseAnt: m.fase, fin: false, recuperada: true };
+    const s = SES.s = { cfg: o.cfg, tipo: o.tipo, seed: o.seed, inicioEpoch: o.inicioEpoch, acts: o.acts.slice(), pulsos: o.pulsos || [], huecos: o.huecos || [], resp: o.resp, vars: o.vars,
+      id: o.id, motor: m, ultGuardado: 0, ocultoDesde: null, faseAnt: m.fase, fin: false, recuperada: true };
     const hueco = Math.max(0, Date.now() - o.ultimoEpoch), ahora = o.ultimo + hueco;
     s.base = performance.now() - ahora;
     if (m.fase !== 'fin') {
@@ -1469,158 +1246,75 @@ const SES = {
       } else { m.terminar('cortada', o.ultimo); }
     }
     if (m.fase === 'fin' || !seguir) { SES.cerrar(); return; }
-    // los datos del sensor siguen en la escala de tiempo de la sesión
     SES.arrancar();
   },
   terminarManual() { if (SES.s && !SES.s.fin) { SES.act('terminar'); SES.bucle(); } },
   cerrar() {
     const s = SES.s; if (!s || s.fin) return;
-    s.fin = true; clearInterval(s.loop); SEN.parar(); AU.aireParar(); AU.frasesEnfr = false; WL.soltar();
+    s.fin = true; clearInterval(s.loop); AU.aireParar(); AU.frasesEnfr = false; WL.soltar();
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { }
     s.res = SES.resultado();
-    SES.guardarActiva(true);
-    A.vista = 'final'; A.tmp.dolor = null; render();
+    SES.guardarActiva();
+    A.vista = 'final'; A.tmp.dolor = null; A.tmp.nota = ''; render();
     if (AU.ctx) AU.ok();
   },
-  /* resultado: el del motor + el movimiento */
+  /* Combustible = cada pulso × base (piso y variedades) × la E de ese pulso */
   resultado() {
-    const s = SES.s, m = s.motor, res = m.res(), D = s.det;
-    const F = D.crudo, posEn = t => { if (!F.length) return null; let lo = 0, hi = F.length - 1; while (lo < hi) { const k = (lo + hi + 1) >> 1; if (F[k][0] <= t) lo = k; else hi = k - 1; } return F[lo][1]; };
-    const enfrs = (res.enfrs || []).filter(e => e.s != null).map(e => ({ t0: e.t, t1: e.t + e.s, r: (s.pulsos.filter(p => p.t <= e.t).slice(-1)[0] || {}).r || m.r0 }));
+    const s = SES.s, res = s.motor.res();
     const base = G.combPulso(s.cfg.h, s.cfg.mundo, Object.keys(s.vars || {}).filter(k => s.vars[k]));
-    const ro = !!(s.vars && s.vars.Ro);
-    const pt = MOV.puntaje(D.reps, s.pulsos, posEn, enfrs, base, ro);
-    res.combPulsos = res.comb; res.comb = Math.round(pt.comb);
-    return { res: res, mov: { resumen: MOV.resumen(D.reps, D.pausas), puntaje: pt, seguimiento: MOV.seguimiento(D.reps, s.pulsos), vueltas: MOV.vueltaAmp(D.reps, enfrs), reps: D.reps, pausas: D.pausas, huecos: s.huecos.concat(D.huecos.map(h => Object.assign({ sensor: true }, h))) } };
+    const porE = {}; let tot = 0;
+    s.pulsos.forEach(p => { const v = base * (MULT_E[p.e] || 1); tot += v; porE[p.e] = (porE[p.e] || 0) + v; });
+    Object.keys(porE).forEach(k => porE[k] = Math.round(porE[k] * 10) / 10);
+    res.combPulsos = res.comb; res.comb = Math.round(tot); res.combPorE = porE;
+    res.metaEnfr = { meta: G.META_ENFR, hechos: res.total.enfr, ok: res.total.enfr >= G.META_ENFR };
+    return { res: res };
+  },
+  nombreDe(epoch) {
+    const d = new Date(epoch), p = n => String(n).padStart(2, '0');
+    return 'gdbt-sesion_' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '-' + p(d.getSeconds()) + '.json';
   },
   archivo(final) {
-    const s = SES.s, R = s.res, ini = new Date(s.inicioEpoch), p = n => String(n).padStart(2, '0');
-    const nombre = 'gdbt-sesion_' + ini.getFullYear() + '-' + p(ini.getMonth() + 1) + '-' + p(ini.getDate()) + '_' + p(ini.getHours()) + '-' + p(ini.getMinutes()) + '-' + p(ini.getSeconds()) + '.json';
-    const o = { app: 'GDBT', v: 1, version: G.VERSION, id: s.id, tipo: s.tipo, inicio: ini.toISOString(), fin: new Date().toISOString(), equipo: equipo,
-      cfg: s.cfg, ctx: { key: s.cfg.key || null }, vars: s.vars, resp: s.resp, cal: s.cal, ajustes: { pacer: A.aj.pacer, quietoS: A.aj.quietoS, sens: A.aj.sens },
-      res: R.res, mov: R.mov, final: final, acts: s.acts, pulsos: s.pulsos,
-      crudo: { columnas: ['t (s)', 'posición (%)', 'giro (°/s)', 'rotación (°)'], datos: s.det.crudo } };
-    return { nombre: nombre, o: o };
+    const s = SES.s;
+    const o = { app: 'GDBT', v: 1, version: G.VERSION, id: s.id, tipo: s.tipo, inicio: new Date(s.inicioEpoch).toISOString(), fin: new Date().toISOString(), equipo: equipo,
+      cfg: s.cfg, ctx: { key: s.cfg.key || null }, vars: s.vars, resp: s.resp, ajustes: { pacer: A.aj.pacer, retraso: A.aj.retraso },
+      res: s.res.res, final: final, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos };
+    return { nombre: SES.nombreDe(s.inicioEpoch), o: o };
   },
   async guardar(final) {
     const { nombre, o } = SES.archivo(final), txt = JSON.stringify(o);
     await DB.put('ses', o); A.ses = A.ses.filter(x => x.id !== o.id).concat([o]); recalcular();
     const enCarpeta = await DIR.escribir(nombre, txt);
     if (!enCarpeta) descargar(nombre, txt);
-    await DB.del('kv', 'activa'); await SES.borrarCrudo(o.id, SES.s.chunk);
+    await DB.del('kv', 'activa');
     SES.s = null; A.activa = null;
     A.tmp.guardada = enCarpeta ? 'Guardada en la carpeta: ' + nombre : 'Descargada: ' + nombre + ' (Descargas)';
     A.vista = 'listo'; render();
   },
-  async descartar() { const s = SES.s; await DB.del('kv', 'activa'); if (s) await SES.borrarCrudo(s.id, s.chunk); SES.s = null; A.activa = null; A.vista = 'inicio'; render(); }
+  async descartar() { await DB.del('kv', 'activa'); SES.s = null; A.activa = null; A.vista = 'inicio'; render(); }
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { if (SES.s && !SES.s.fin && A.vista === 'sesion') SES.oculto(); else if (CAL.activa) CAL.cancelar('Se apagó la pantalla: calibra de nuevo.'); }
-  else { if (SES.s && !SES.s.fin && A.vista === 'sesion') SES.visible(); }
+  if (!SES.s || SES.s.fin || A.vista !== 'sesion') return;
+  if (document.visibilityState === 'hidden') SES.oculto(); else SES.visible();
 });
-
-/* =====================================================================
-   CALIBRACIÓN (con el celular ya en el tobillo; la guían los pitidos y la voz)
-   1) 10 s para colocarte  2) quieto abajo 3 s  3) sube y quédate arriba 3 s  4) 3 repeticiones  5) con Ro: 3 rotaciones al máximo
-   ===================================================================== */
-const CAL = {
-  activa: false, buf: [], t0: 0, paso: '', msg: '',
-  T: PRUEBA ? { cuenta: 2, quieto: 1.6, trans: 1.6, reps: 12, rot: 12 } : { cuenta: 10, quieto: 3, trans: 2.5, reps: 20, rot: 20 },
-  async empezar(ro) {
-    CAL.activa = true;
-    AU.iniciar(); await SEN.permiso(); WL.pedir();
-    CAL.ro = ro; CAL.buf = []; CAL.res = null; CAL.msg = ''; CAL.cal = null;
-    CAL.serie = []; CAL.marcas = []; CAL.gl = null; CAL.g0 = null; CAL.tIni = performance.now() / 1000;
-    SEN.escuchar((ms, x) => { CAL.buf.push({ t: ms / 1000, x: x }); CAL.grafica(ms / 1000, x); if (CAL.det) CAL.alDetector(ms / 1000, x); });
-    CAL.dibujar();
-    try {
-      CAL.estado('Colócate: ' + CAL.T.cuenta + ' s');
-      for (let i = CAL.T.cuenta; i > 0; i--) { if (!CAL.activa) return; CAL.estado('Colócate el celular en el tobillo · ' + i); if (i <= 3) AU.pip(1, 700); await CAL.esperar(1); }
-      if (!SEN.n) throw new Error('El celular no da lecturas de movimiento.');
-      // quieto abajo
-      AU.decir('Quieto abajo', 1); CAL.estado('Quieto en la posición inicial (abajo)');
-      await CAL.esperar(0.5); const a0 = CAL.ahora(); CAL.g0 = CAL.gl; CAL.marca('abajo'); await CAL.esperar(CAL.T.quieto); const a1 = CAL.ahora();
-      AU.pip(1, 1000);
-      // sube y quédate arriba
-      AU.decir('Sube y quédate arriba', 2); CAL.estado('Sube a la posición final y quédate quieto'); CAL.marca('sube');
-      await CAL.esperar(CAL.T.trans); const b0 = CAL.ahora(); await CAL.esperar(CAL.T.quieto); const b1 = CAL.ahora();
-      AU.pip(2, 1000);
-      const ini = CAL.entre(a0, a1).map(z => z.x), fin = CAL.entre(b0, b1).map(z => z.x), trans = CAL.entre(a1, b0);
-      const quietos = L => { const w = L.map(x => MOV.norma(x.w)); return MOV.de(w) < 15 && MOV.media(w) < 25; };
-      if (!quietos(ini)) throw new Error('No estuviste quieto en la posición inicial.');
-      if (!quietos(fin)) throw new Error('No estuviste quieto arriba.');
-      const cal = MOV.calibrar(ini, fin, trans);
-      if (!cal.ok) throw new Error(cal.motivo + '. Prueba el celular más abajo en el tobillo o en el empeine.');
-      CAL.cal = cal; CAL.marca('3 rep');
-      // 3 repeticiones de prueba
-      AU.decir('Tres repeticiones', 3); CAL.estado('Haz 3 repeticiones completas');
-      const r = await CAL.contar(3, CAL.T.reps, false);
-      if (r.length < 3) throw new Error('Solo detecté ' + r.length + ' de 3 repeticiones.');
-      cal.repsCal = r.map(x => ({ amp: x.amp, rot: x.rotDeg }));
-      if (ro) {
-        await CAL.esperar(0.8);
-        AU.decir('Tres rotaciones al máximo', 3); CAL.estado('Ro: 3 repeticiones con la rotación al máximo');
-        const q = await CAL.contar(3, CAL.T.rot, true);
-        if (q.length < 3) throw new Error('Solo detecté ' + q.length + ' de 3 repeticiones con rotación.');
-        cal.rotMax = MOV.r1(MOV.mediana(q.map(x => x.rotDeg)));
-        if (!(cal.rotMax >= 3)) throw new Error('Casi no detecto la rotación (' + cal.rotMax + '°).');
-      }
-      cal.fecha = new Date().toISOString(); cal.equipo = equipo;
-      SEN.parar(); CAL.activa = false; CAL.det = null;
-      AU.ok(); AU.decir('Listo');
-      CAL.res = cal; CAL.estado('Calibración lista · ' + cal.ang + '° de recorrido' + (cal.rotMax ? ' · rotación ' + cal.rotMax + '°' : ''));
-      // la sesión empieza sola en 5 s (cuenta con pitidos)
-      for (let i = PRUEBA ? 1 : 5; i > 0; i--) { if (A.vista !== 'calib' || CAL.res !== cal) return; CAL.estado('Calibración lista. Empieza en ' + i); AU.pip(1, i === 1 ? 1300 : 800); await CAL.esperar(1); }
-      if (A.vista === 'calib' && CAL.res === cal) SES.empezar(A.prep, cal);
-    } catch (e) { CAL.fallo(e.message); }
-  },
-  ahora: () => performance.now() / 1000,
-  entre: (a, b) => CAL.buf.filter(z => z.t >= a && z.t <= b),
-  esperar: s => new Promise(r => setTimeout(r, s * 1000)),
-  estado(t) { CAL.paso = t; const d = $('cEstado'); if (d) d.textContent = t; },
-  contar(n, maxS, ro) {
-    return new Promise(res => {
-      const D = CAL.det = new MOV.Detector({ cal: CAL.cal }); const L = []; let fin = false;
-      CAL.alDetector = (t, x) => { if (fin) return; D.agregar(t, x).forEach(e => { if (e.k === 'rep') { L.push(e.rep); CAL.marca(String(L.length)); AU.pip(1, 1500); CAL.estado((ro ? 'Rotación ' : 'Repetición ') + L.length + ' de ' + n); if (L.length >= n) { fin = true; CAL.det = null; setTimeout(() => res(L), 600); } } }); };
-      setTimeout(() => { if (!fin) { fin = true; CAL.det = null; res(L); } }, maxS * 1000);
-    });
-  },
-  /* gráfico: ángulo de la pierna (°) desde la posición inicial; con la calibración hecha, con signo hacia la final */
-  grafica(t, x) {
-    const u = MOV.unit(x.a); CAL.gl = CAL.gl ? MOV.unit(CAL.gl.map((v, i) => v + (u[i] - v) * 0.15)) : u;
-    const g0 = CAL.g0 || CAL.serie.g0 || (CAL.serie.g0 = CAL.gl);
-    const v = CAL.cal ? MOV.pos(CAL.cal, CAL.gl) / 100 * CAL.cal.ang : Math.acos(Math.max(-1, Math.min(1, MOV.dot(CAL.gl, g0)))) / MOV.RAD;
-    CAL.serie.push([t - CAL.tIni, v]); if (CAL.serie.length > 3000) CAL.serie.splice(0, 1000);
-  },
-  marca(txt) { CAL.marcas.push([performance.now() / 1000 - CAL.tIni, txt]); },
-  dibujar() {
-    const c = $('cGraf');
-    if (c && CAL.serie && CAL.serie.length > 1) {
-      const W = c.width = c.clientWidth * 2, H = c.height = c.clientHeight * 2, x = c.getContext('2d'), S = CAL.serie;
-      const t1 = S[S.length - 1][0], t0 = Math.max(0, t1 - 25), vis = S.filter(z => z[0] >= t0);
-      const top = Math.max(CAL.cal ? CAL.cal.ang * 1.3 : 5, ...vis.map(z => z[1])) , bot = Math.min(CAL.cal ? -CAL.cal.ang * 0.2 : -1, ...vis.map(z => z[1]));
-      const X = t => (t - t0) / 25 * W, Y = v => H - 20 - (v - bot) / (top - bot) * (H - 40);
-      x.fillStyle = '#0f1216'; x.fillRect(0, 0, W, H); x.font = '22px system-ui'; x.lineWidth = 2;
-      if (CAL.cal) [[0, 'inicial'], [CAL.cal.ang, 'final']].forEach(([v, n]) => { x.strokeStyle = '#3a4250'; x.setLineDash([8, 8]); x.beginPath(); x.moveTo(0, Y(v)); x.lineTo(W, Y(v)); x.stroke(); x.setLineDash([]); x.fillStyle = '#7d8794'; x.fillText(n, 8, Y(v) - 6); });
-      CAL.marcas.filter(m => m[0] >= t0).forEach(([t, n], i) => { x.strokeStyle = '#2a3039'; x.beginPath(); x.moveTo(X(t), 0); x.lineTo(X(t), H); x.stroke(); x.fillStyle = '#9aa3ad'; x.fillText(n, X(t) + 4, i % 2 ? 50 : 24); });
-      x.strokeStyle = '#f08a3c'; x.lineWidth = 4; x.beginPath(); vis.forEach((z, i) => i ? x.lineTo(X(z[0]), Y(z[1])) : x.moveTo(X(z[0]), Y(z[1]))); x.stroke();
-      x.fillStyle = '#e8e8e8'; x.fillText(f1(vis[vis.length - 1][1]) + '°', W - 90, 26);
-    }
-    if (A.vista === 'calib' && (CAL.activa || CAL.serie)) requestAnimationFrame(CAL.dibujar);
-  },
-  fallo(m) { SEN.parar(); CAL.activa = false; CAL.det = null; AU.error(); CAL.msg = m; CAL.estado('No se pudo calibrar'); render(); },
-  cancelar(m) { if (!CAL.activa) return; CAL.activa = false; CAL.fallo(m); }
-};
+/* descartar una sesión guardada: se borra del teléfono y de la carpeta, y queda anotada para no volver a leerla */
+async function descartarGuardada(id) {
+  const s = A.ses.find(x => x.id === id); if (!s) return;
+  A.desc.add(id); await DB.put('kv', Array.from(A.desc), 'descartadas');
+  await DB.del('ses', id); A.ses = A.ses.filter(x => x.id !== id); recalcular();
+  const nombre = SES.nombreDe(Date.parse(s.inicio));
+  const ok = await DIR.borrar(nombre);
+  aviso(ok ? 'Sesión descartada y borrada de la carpeta.' : A.dir.h ? 'Descartada en el teléfono. No pude borrar ' + nombre + ' de la carpeta: bórralo a mano.' : 'Sesión descartada.', 7000);
+  render();
+}
 
 /* =====================================================================
    PANTALLAS
    ===================================================================== */
 function render() {
-  const v = A.vista, R = { listo: vListo, inicio: vInicio, preparar: vPreparar, calib: vCalib, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido }[v] || vInicio;
+  const v = A.vista, R = { listo: vListo, inicio: vInicio, preparar: vPreparar, cuenta: vCuenta, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido }[v] || vInicio;
   document.body.className = 'v-' + v;
   $('app').innerHTML = R();
   if (v === 'sesion') montarSesion();
-  if (v === 'calib' && CAL.serie && !CAL.activa) requestAnimationFrame(CAL.dibujar);
 }
 function tarjeta(t, cuerpo, cls) { return '<div class="card ' + (cls || '') + '">' + (t ? '<b>' + t + '</b>' : '') + cuerpo + '</div>'; }
 function boton(txt, act, cls, extra) { return '<button class="btn ' + (cls || '') + '" data-act="' + act + '"' + (extra || '') + '>' + txt + '</button>'; }
@@ -1630,16 +1324,15 @@ function vInicio() {
   h.push('<h1>GDB talón <span class="ver">v' + G.VERSION.replace(/^t/, '') + '</span></h1>');
   if (A.activa) {
     const o = A.activa;
-    h.push(tarjeta('Hay una sesión sin terminar', '<div class="meta">Empezó a las ' + G.horaTxt(new Date(o.inicioEpoch).toISOString()) + ' · duró ' + G.mmss(o.ultimo / 1000) + ' · ' + (o.reps || []).length + ' repeticiones · último guardado hace ' + G.mmss((Date.now() - o.ultimoEpoch) / 1000) + '</div>'
+    h.push(tarjeta('Hay una sesión sin terminar', '<div class="meta">Empezó a las ' + G.horaTxt(new Date(o.inicioEpoch).toISOString()) + ' · duró ' + G.mmss(o.ultimo / 1000) + ' · ' + (o.enfrN || 0) + ' enfriamientos · último guardado hace ' + G.mmss((Date.now() - o.ultimoEpoch) / 1000) + '</div>'
       + (Date.now() - o.ultimoEpoch > G.PAUSA_MAX_S * 1000 ? '<div class="meta warn">Pasaron más de 5 min: solo se puede cerrar y guardar.</div>' : boton('Seguir la sesión', 'recSeguir', 'acc'))
       + boton('Terminar y guardar lo que hay', 'recCerrar'), 'warn-card'));
   }
   const ht = G.hoyToca(A.ses, Date.now());
   const nomT = { oficial: 'Oficial', reflejo: 'Reflejo', tolerancia: 'Reflejo' };
-  let tx = ht.toca === 'hecho' ? 'Hoy ya hiciste: ' + (nomT[ht.hecho] || ht.hecho) + '.' : ht.toca === 'descanso' ? 'Hoy toca descanso. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + ht.fechaSig + '.' : 'Hoy toca: <b>' + (nomT[ht.toca] || ht.toca) + '</b>' + (ht.atraso ? ' (con ' + ht.atraso + ' día' + (ht.atraso > 1 ? 's' : '') + ' de atraso: todo se corre)' : '') + '.';
+  let tx = ht.toca === 'hecho' ? 'Hoy ya hiciste: ' + (nomT[ht.hecho] || ht.hecho) + '. Si te sientes bien puedes hacer otra: el semáforo te avisa.' : ht.toca === 'descanso' ? 'Hoy toca descanso. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + ht.fechaSig + '.' : 'Hoy toca: <b>' + (nomT[ht.toca] || ht.toca) + '</b>' + (ht.atraso ? ' (con ' + ht.atraso + ' día' + (ht.atraso > 1 ? 's' : '') + ' de atraso: todo se corre)' : '') + '.';
   if (ht.molestia) tx += '<div class="warn">Ojo: ' + esc(ht.molestia) + '. Decide tú si entrenas.</div>';
   h.push(tarjeta('Hoy toca', '<div class="meta">' + tx + '</div>'));
-  // semáforo y lecturas
   const sem = G.semaforo(st, A.ses, manana(), Date.now()), V = LECT.vfcHoy(), H = LECT.hoy();
   let ls = '<div class="sem ' + sem.color + '">' + { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' }[sem.color] + (sem.motivos.length ? ': ' + esc(sem.motivos.join(', ')) : '') + '</div>';
   if (!A.lect.h) ls += '<div class="meta">Sin carpeta de lecturas de Respiración. ' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + '</div>';
@@ -1649,105 +1342,109 @@ function vInicio() {
     ls += '<div class="meta">VFC de hoy: ' + (V ? 'ln ' + f1(V.ln) + ' · RMSSD ' + Math.round(V.rmssd) + ' ms' + (V.fc ? ' · FC ' + Math.round(V.fc) : '') + ' (' + (V.prot === 'pos3' ? 'acostado' : 'sentado') + ')' + (V.cat ? ' · ' + V.cat : ' · faltan días para tu rango') + (V.ver ? ' · Respiración: ' + esc(V.ver) : '') : 'sin lectura') + '</div>';
   }
   h.push(tarjeta('Semáforo', ls));
-  // mapa
   let mp = '<div class="meta">' + esc(G.lugar(st)) + ' · <b>' + esc(G.nombreEst(st)) + '</b></div>';
-  const c = st.cfg;
-  if (c) mp += '<div class="meta">' + descCfg(c) + '</div>';
+  if (st.cfg) mp += '<div class="meta">' + descCfg(st.cfg) + '</div>';
   mp += '<div class="meta">Combustible total: ' + Math.round(st.comb).toLocaleString('es-DO') + ' · oficiales ' + st.oficiales + '</div>';
   if (st.valv.cong) mp += '<div class="warn">Progresión congelada: ' + esc(st.valv.motivo) + '</div>';
   h.push(tarjeta('Mapa', mp));
   const of = G.oficialHoy(st, A.ses, sem, Date.now());
-  h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', 'acc', of.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo') + boton('Libre', 'prepLibre') + '</div>');
-  if (!of.ok) h.push('<div class="meta">' + esc(of.motivo) + '</div>');
+  h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', 'acc', of.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo') + '</div>');
+  if (of.motivo) h.push('<div class="meta warn">' + esc(of.motivo) + '</div>');
   h.push('<div class="fila3">' + boton('Historial', 'ver:historial') + boton('Sonido y frases', 'ver:sonido') + boton('Ajustes', 'ver:ajustes') + '</div>');
   if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
   else if (!A.dir.ok) h.push('<div class="meta">Falta permiso para la carpeta de sesiones. ' + boton('Dar permiso', 'dirPermiso', 'sm') + '</div>');
   return h.join('');
 }
 function descCfg(c) {
-  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', velocidad: 'Velocidad E4 (10 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos' }[c.modo] || c.modo;
+  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', velocidad: 'Velocidad E4 (10 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: la E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos', reflejo: 'Reflejo' }[c.modo] || c.modo;
   return m + (c.r0 ? ' · arranca a ' + c.r0 + '/min' : '') + (c.vel ? ' · velocidades ' + Object.keys(c.vel).map(k => k + ' ' + c.vel[k]).join(', ') : '');
 }
-
-/* ---------- preparar ---------- */
 function prepDe(tipo) {
   const st = A.st, ruta = G.RUTAS[st.ruta] || [];
   if (tipo === 'oficial') { const v = {}; ruta.forEach(k => v[k] = true); return { tipo: 'oficial', cfg: Object.assign({}, st.cfg), vars: v, fijas: true, resp: A.aj.resp }; }
   const techo = st.max.E4 || st.vel.arranque || 30;
-  const cfg = { tipo: 'libre', modo: tipo === 'reflejo' ? 'reflejo' : 'libre', h: st.h, mundo: 't', e: 'E4', r0: G.clampV(techo), req: [], vars: {} };
-  return { tipo: 'libre', cfg: cfg, vars: {}, fijas: false, resp: A.aj.resp };
+  return { tipo: 'libre', cfg: { tipo: 'libre', modo: 'reflejo', h: st.h, mundo: 't', e: 'E4', r0: G.clampV(techo), req: [], vars: {} }, vars: {}, fijas: false, resp: A.aj.resp };
 }
 function vPreparar() {
   const P = A.prep, c = P.cfg, h = [];
-  h.push('<h1>' + (c.modo === 'reflejo' ? 'Reflejo' : P.tipo === 'oficial' ? 'Oficial' : 'Libre') + '</h1>');
-  if (P.tipo === 'oficial') h.push(tarjeta(esc(G.nombreEst(A.st)), '<div class="meta">' + esc(G.lugar(A.st)) + '</div><div class="meta">' + descCfg(c) + '</div>'));
-  else {
-    h.push(tarjeta('Ritmo y recorrido', '<div class="meta">' + (c.modo === 'reflejo' ? 'Reflejo: el ritmo no baja con el tipo 2 y sube 5 con 5 min limpios.' : 'Libre: no mueve el mapa.') + '</div>'
-      + '<div class="fila3">' + boton('−5', 'vel:-5', 'sm') + '<div class="big">' + c.r0 + '/min</div>' + boton('+5', 'vel:5', 'sm') + '</div>'
-      + '<div class="chips">' + G.ENTRADAS.map(e => '<button class="chip' + (c.e === e ? ' on' : '') + '" data-act="setE:' + e + '">' + e + ' · ' + (e === 'E5' ? '100 % con rebote' : '0–' + MOV.TECHO[e] + ' %') + '</button>').join('') + '</div>'));
-  }
+  h.push('<h1>' + (P.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + '</h1>');
+  if (P.tipo === 'oficial') h.push(tarjeta(esc(G.nombreEst(A.st)), '<div class="meta">' + esc(G.lugar(A.st)) + '</div><div class="meta">' + descCfg(c) + '</div><div class="meta">Cerrada la medición, el tipo 2 ya no baja el ritmo.</div>'));
+  else h.push(tarjeta('Ritmo y recorrido', '<div class="meta">El ritmo no baja con el tipo 2 y sube 5 con 5 min limpios. No mueve el mapa.</div>'
+    + '<div class="fila3">' + boton('−5', 'vel:-5', 'sm') + '<div class="big">' + c.r0 + '/min</div>' + boton('+5', 'vel:5', 'sm') + '</div>'
+    + '<div class="chips">' + G.ENTRADAS.map(e => '<button class="chip' + (c.e === e ? ' on' : '') + '" data-act="setE:' + e + '">' + e + ' · ' + TECHO_TXT[e] + '</button>').join('') + '</div>'));
   h.push(tarjeta('Variedades de hoy', '<div class="meta">' + (P.fijas ? 'Las pide la ruta.' : 'Decláralas antes de empezar.') + '</div><div class="chips">'
-    + G.VARS.map(v => '<button class="chip' + (P.vars[v.k] ? ' on' : '') + '" data-act="var:' + v.k + '"' + (P.fijas ? ' disabled' : '') + '>' + v.k + ' · ' + v.nom + '</button>').join('') + '</div>'
-    + (P.vars.Ro ? '<div class="meta">Con Ro, la calibración pide además 3 repeticiones con la rotación al máximo.</div>' : '')));
+    + G.VARS.map(v => '<button class="chip' + (P.vars[v.k] ? ' on' : '') + '" data-act="var:' + v.k + '"' + (P.fijas ? ' disabled' : '') + '>' + v.k + ' · ' + v.nom + '</button>').join('') + '</div>'));
   h.push(tarjeta('Respiración', '<div class="chips"><button class="chip' + (P.resp ? ' on' : '') + '" data-act="resp:1">Toda la sesión</button><button class="chip' + (!P.resp ? ' on' : '') + '" data-act="resp:0">Solo en el enfriamiento</button></div><div class="meta">Ritmo ' + A.aj.pacer.inh + ' / ' + A.aj.pacer.exh + ' s (Ajustes).</div>'));
   h.push(mezclador());
   const faltan = Object.keys(FRASES).filter(k => !A.audios[k]);
   if (faltan.length) h.push('<div class="meta warn">Sin grabación: ' + faltan.map(k => FRASES[k].toLowerCase()).join(', ') + '. Puedes cargarlas en «Sonido y frases».</div>');
-  h.push(boton('Siguiente: calibrar', 'aCalib', 'acc') + boton('Volver', 'ver:inicio'));
+  h.push('<div class="meta">Meta: al menos ' + G.META_ENFR + ' enfriamientos. Un toque = tipo 2 · un toque en el enfriamiento = «Se fue» · mantener 3 s = terminar.</div>');
+  h.push(boton('Empezar (5 s para colocarte)', 'empezar', 'acc') + boton('Volver', 'ver:inicio'));
   return h.join('');
 }
 function mezclador() {
   const v = A.aj.vol, fila = (k, n, prob) => '<label class="lbl">' + n + ' <span id="v_' + k + '">' + v[k] + '</span><input type="range" min="0" max="100" step="5" value="' + v[k] + '" data-vol="' + k + '"></label>' + (prob ? boton('▶ ' + prob, 'prob:' + k, 'sm') : '');
-  return tarjeta('Prueba de sonido', '<div class="meta">Ajusta aquí para no tocar nada durante la sesión.</div>' + fila('general', 'General') + fila('metro', 'Metrónomo', 'metrónomo') + fila('resp', 'Respiración', 'respiración') + fila('frases', 'Frases', 'frases') + boton('▶ Todo junto (8 s)', 'prob:todo', 'sm'));
+  return tarjeta('Prueba de sonido', '<div class="meta">Ajusta aquí para no tocar nada durante la sesión.</div>' + fila('general', 'General') + fila('metro', 'Metrónomo', 'metrónomo') + fila('resp', 'Respiración', 'respiración') + fila('frases', 'Frases', 'frases') + boton('▶ Todo junto (8 s)', 'prob:todo', 'sm')
+    + '<label class="lbl">Retraso de audífonos <span id="v_ret">' + (A.aj.retraso || 0) + ' ms</span><input type="range" min="0" max="400" step="10" value="' + (A.aj.retraso || 0) + '" data-ajr="retraso"></label>'
+    + '<div class="ret"><div id="pRet">E4</div>' + boton('▶ Probar el destello', 'prob:retraso', 'sm') + '</div><div class="meta">Con audífonos Bluetooth el sonido llega tarde: sube el retraso hasta que el destello y el clic coincidan. Con cable o bocina, 0.</div>');
 }
-function vCalib() {
-  const ro = !!(A.prep && A.prep.vars.Ro);
-  return '<h1>Calibración</h1>'
-    + tarjeta('Cómo va', '<ol class="meta"><li>Toca «Empezar» y ponte el celular en el tobillo (10 s). Que la correa no apriete el botón de encendido.</li><li>Pitido: quieto abajo, en la posición inicial.</li><li>Pitido: sube y quédate quieto arriba, en la final.</li><li>Dos pitidos: 3 repeticiones completas (un pitido agudo por cada una).</li>' + (ro ? '<li>Ro: 3 repeticiones con la rotación al máximo.</li>' : '') + '<li>Pitidos de listo y la sesión empieza sola en 5 s.</li></ol>')
-    + '<div class="card estado"><div id="cEstado">' + esc(CAL.paso || 'Lista para empezar') + '</div><canvas id="cGraf"></canvas>' + (CAL.msg ? '<div class="warn">' + esc(CAL.msg) + '</div>' : '') + '</div>'
-    + (CAL.activa || CAL.res ? boton('Cancelar', 'calCancelar') : boton(CAL.msg ? 'Repetir la calibración' : 'Empezar', 'calEmpezar', 'acc') + boton('Volver', 'ver:preparar'));
+function vCuenta() { return '<div class="listo"><div class="sub">Coloca el celular en el soporte</div><div class="big2" id="cNum">5</div></div>'; }
+async function cuentaYEmpezar() {
+  A.vista = 'cuenta'; render(); AU.iniciar(); WL.pedir();
+  for (let i = PRUEBA ? 1 : 5; i > 0; i--) { if (A.vista !== 'cuenta') return; const d = $('cNum'); if (d) d.textContent = i; AU.pip(1, i === 1 ? 1300 : 800); await new Promise(r => setTimeout(r, 1000)); }
+  if (A.vista === 'cuenta') SES.empezar(A.prep);
 }
-function vSesion() { return '<div id="negro"><div id="sDatos"></div><div id="sNum"></div><div id="sFin" hidden><div id="sBlanco"></div><div class="sTxt">Toca el círculo para terminar</div></div><div id="sHold"></div></div>'; }
+function vSesion() {
+  return '<div id="ses"><div id="sDatos"></div>'
+    + '<div id="sLista">' + G.ENTRADAS.map(e => '<div class="erow" id="e_' + e + '"><b>' + e + '</b><span>' + TECHO_TXT[e] + '</span></div>').join('') + '</div>'
+    + '<div id="sEnfr" hidden><div class="sTit">Enfriamiento</div><div id="sNumE"></div><div class="barraV"><div id="sBarra"></div></div><div id="sResp"></div><div id="sFase"></div><div class="sTxt">Toca cuando baje la sensación («Se fue»)</div></div>'
+    + '<div class="sAyuda">Toca: tipo 2 · Mantén 3 s: terminar</div>'
+    + '<div id="sFin" hidden><div id="sBlanco"></div><div class="sTxt2">Toca el círculo para terminar</div></div><div id="sHold"></div></div>';
+}
 function montarSesion() {
-  const n = $('negro');
+  const n = $('ses');
   try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { }); } catch (e) { }
-  // terminar: mantener el dedo 3 s en cualquier parte y después tocar el círculo que aparece en un lugar al azar
-  let tm = null, abierto = false;
+  // un toque corto = tipo 2 / «Se fue»; mantener 3 s = terminar (después, tocar el círculo que aparece en un lugar al azar)
+  let tm = null, largo = false, abierto = false, abajo = false;
   n.addEventListener('pointerdown', e => {
     if (abierto) {
       const b = $('sBlanco').getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
-      abierto = false; $('sFin').hidden = true;
+      abierto = false; $('sFin').hidden = true; largo = true;
       if (Math.hypot(dx, dy) <= b.width / 2 + 12) SES.terminarManual();
       return;
     }
+    abajo = true; largo = false;
     $('sHold').classList.add('on');
     tm = setTimeout(() => {
-      $('sHold').classList.remove('on'); abierto = true; const f = $('sFin'), c = $('sBlanco');
+      largo = true; $('sHold').classList.remove('on'); abierto = true; const f = $('sFin'), c = $('sBlanco');
       const W = innerWidth, H = innerHeight, r = 45;
       c.style.left = (r + 20 + Math.random() * (W - 2 * r - 40)) + 'px'; c.style.top = (r + 90 + Math.random() * (H - 2 * r - 180)) + 'px';
       f.hidden = false; AU.pip(1, 600);
       setTimeout(() => { if (abierto) { abierto = false; f.hidden = true; } }, 6000);
     }, PRUEBA ? 600 : 3000);
   });
-  const corta = () => { clearTimeout(tm); $('sHold') && $('sHold').classList.remove('on'); };
-  n.addEventListener('pointerup', corta); n.addEventListener('pointercancel', corta);
+  const suelta = () => {
+    clearTimeout(tm); const h = $('sHold'); if (h) h.classList.remove('on');
+    if (abajo && !largo) SES.tocar();
+    abajo = false;
+  };
+  n.addEventListener('pointerup', suelta);
+  n.addEventListener('pointercancel', () => { clearTimeout(tm); abajo = false; const h = $('sHold'); if (h) h.classList.remove('on'); });
   SES.pintar();
 }
 function vFinal() {
-  const s = SES.s, R = s.res, r = R.res, M = R.mov, S = M.resumen, h = [];
+  const s = SES.s, r = s.res.res, h = [];
   const nomRes = { medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
   h.push('<h1>Sesión terminada</h1>');
-  let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ t2max: '11 tipos 2', pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
+  let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
   if (r.med) { const m = r.med; t += '<div class="meta">' + (m.techo != null ? 'Techo de E4: ' + m.techo : m.max != null ? 'Máximo: ' + m.max : m.best != null ? 'Sostuviste: ' + m.best : m.objetivo ? 'Pulsos: ' + m.pulsos + ' de ' + m.objetivo : '') + '</div>'; }
-  t += '<div class="meta">Combustible: <b>' + r.comb + '</b> (de ' + r.combPulsos + ' posible)</div>';
+  t += '<div class="meta">' + r.total.pulsos + ' pulsos · Combustible: <b>' + r.comb + '</b></div>';
   h.push(tarjeta('Resultado', t));
-  const sg = M.seguimiento, V = M.vueltas.filter(v => v.vuelta != null);
-  h.push(tarjeta('Movimiento', '<div class="meta">' + S.reps + ' repeticiones · amplitud media ' + f1(S.ampMedia) + ' % de su techo (variación ' + f1(S.ampCV) + ' %) · ' + S.rebotes + ' con rebote</div>'
-    + '<div class="meta">Ritmo ' + f1(S.porMin) + '/min (variación ' + f1(S.ritmoCV) + ' %)' + (sg ? ' · con el metrónomo: ' + sg.dentro10 + ' % dentro de ±10 %, desfase medio ' + sg.desfaseMedioMs + ' ms' : '') + '</div>'
-    + (S.rotMedia != null ? '<div class="meta">Rotación media ' + f1(S.rotMedia) + ' % de la calibrada</div>' : '')
-    + '<div class="meta">Pausas cortas: ' + S.pausas + ' (' + f1(S.pausasS) + ' s) · pulsos sin repetición: ' + Object.values(M.puntaje.sinRep).reduce((a, x) => a + x, 0) + '</div>'
-    + '<div class="meta">Enfriamientos: ' + r.total.enfr + (V.length ? ' · la amplitud volvió en ' + V.map(v => f1(v.vuelta) + ' s').join(', ') : '') + '</div>'
-    + (M.huecos.length ? '<div class="meta warn">Huecos sin datos: ' + M.huecos.map(x => f1(x.s) + ' s').join(', ') + '</div>' : '')));
+  const E = (r.enfrs || []).filter(e => e.s != null), M = r.metaEnfr;
+  h.push(tarjeta('Enfriamientos: ' + M.hechos + '/' + M.meta + (M.ok ? ' ✓' : ''),
+    (E.length ? E.map(e => '<div class="meta">' + e.n + ') ' + G.mmss(e.s) + (e.sefue ? ' · se fue en el ciclo ' + e.ciclo : ' · 10 ciclos') + (e.vuelta != null ? ' · el siguiente tipo 2 llegó ' + G.mmss(e.vuelta) + ' después' : '') + '</div>').join('') : '<div class="meta">Ninguno.</div>')
+    + (r.total.pausas ? '<div class="meta">Pausas: ' + r.total.pausas + '</div>' : '')
+    + (s.huecos.length ? '<div class="meta warn">Huecos (pantalla apagada o app cerrada): ' + s.huecos.map(x => f1(x.s) + ' s').join(', ') + '</div>' : '')));
   h.push(tarjeta('¿Dolor al terminar? (0–10)', '<div class="chips">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => '<button class="chip' + (A.tmp.dolor === n ? ' on' : '') + '" data-act="dolor:' + n + '">' + n + '</button>').join('') + '</div>'
     + '<label class="lbl">Nota<textarea id="fNota" rows="2">' + esc(A.tmp.nota || '') + '</textarea></label>'));
   h.push(boton('Guardar sesión', 'guardarSes', 'acc', A.tmp.dolor == null ? ' disabled' : '') + boton('Descartar (no se guarda)', 'descartarSes'));
@@ -1762,15 +1459,82 @@ function vHistorial() {
   if (A.dir.h) h.push(boton('Releer la carpeta de sesiones', 'dirLeer', 'sm'));
   if (!L.length) h.push('<div class="meta">Todavía no hay sesiones.</div>');
   L.forEach(s => {
-    const r = s.res, M = s.mov || {}, S = M.resumen || {};
-    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : s.cfg.modo === 'reflejo' ? 'Reflejo' : 'Libre'),
-      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + (S.reps || 0) + ' rep · ' + r.total.enfr + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
-      + boton('Descargar', 'desc:' + s.id, 'sm')));
+    const r = s.res;
+    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + (s.version ? ' <span class="ver">' + esc(s.version) + '</span>' : ''),
+      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + r.total.enfr + '/' + G.META_ENFR + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
+      + boton('Descargar', 'desc:' + s.id, 'sm') + boton('Descartar', 'descartar:' + s.id, 'sm danger')));
   });
   const ev = A.st.eventos.slice(-12).reverse();
   if (ev.length) h.push(tarjeta('Mapa: lo último', ev.map(e => '<div class="meta">' + new Date(e.t).toLocaleDateString('es-DO') + ' · ' + esc(e.txt) + '</div>').join('')));
   return h.join('');
 }
+function vAjustes() {
+  const a = A.aj, h = ['<h1>Ajustes</h1>', boton('Volver', 'ver:inicio')];
+  h.push(tarjeta('Respiración', '<div class="grid2"><label class="lbl">Inhala (s)<input type="number" min="1" max="15" step="0.1" data-aj="pacer.inh" value="' + a.pacer.inh + '"></label><label class="lbl">Exhala (s)<input type="number" min="1" max="20" step="0.1" data-aj="pacer.exh" value="' + a.pacer.exh + '"></label></div>'
+    + '<div class="meta">El enfriamiento dura 10 ciclos (' + G.mmss(10 * (a.pacer.inh + a.pacer.exh)) + ') o hasta que toques «Se fue».</div>'));
+  h.push(tarjeta('Pantalla', '<div class="chips"><button class="chip' + (a.verDatos ? ' on' : '') + '" data-act="verDatos">Ver ritmo y tiempo durante la sesión</button></div><div class="meta">Los enfriamientos (n/10) se ven siempre. El retraso de audífonos está en la prueba de sonido.</div>'));
+  h.push(tarjeta('Carpetas', '<div class="meta">Sesiones: ' + (A.dir.h ? esc(A.dir.h.name) + (A.dir.ok ? ' ✓' : ' (falta permiso)') : 'se descargan a Descargas') + '</div>' + boton('Elegir carpeta de sesiones', 'dirElegir', 'sm')
+    + '<div class="meta">Lecturas de Respiración: ' + (A.lect.h ? esc(A.lect.h.name) + (A.lect.ok ? ' ✓' : ' (falta permiso)') : 'sin carpeta') + '</div>' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + (A.lect.h ? boton('Releer', 'lectPermiso', 'sm') : '')));
+  h.push(tarjeta('Respaldo', boton('Exportar todas las sesiones', 'exportar', 'sm') + '<label class="btn sm">Importar sesiones<input type="file" accept=".json,application/json" multiple data-imp="1" hidden></label>'
+    + '<div class="meta">' + A.ses.length + ' sesiones en este teléfono.</div>' + boton('Borrar todo de este teléfono', 'borrarTodo', 'sm danger')));
+  h.push('<div class="meta">GDB talón ' + G.VERSION + ' · ' + esc(equipo) + '</div>');
+  return h.join('');
+}
+
+/* ---------------------------- acciones ---------------------------- */
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const i = b.dataset.act.indexOf(':'), k = i < 0 ? b.dataset.act : b.dataset.act.slice(0, i), x = i < 0 ? undefined : b.dataset.act.slice(i + 1);
+  AU.iniciar();
+  switch (k) {
+    case 'ver': A.vista = x; render(); break;
+    case 'prepOficial': case 'prepReflejo': A.prep = prepDe(k === 'prepOficial' ? 'oficial' : 'reflejo'); A.vista = 'preparar'; render(); break;
+    case 'vel': A.prep.cfg.r0 = G.clampV(A.prep.cfg.r0 + +x); render(); break;
+    case 'setE': A.prep.cfg.e = x; render(); break;
+    case 'var': if (!A.prep.fijas) { A.prep.vars[x] = !A.prep.vars[x]; A.prep.cfg.vars = Object.assign({}, A.prep.vars); } render(); break;
+    case 'resp': A.prep.resp = x === '1'; A.aj.resp = A.prep.resp; guardarAj(); render(); break;
+    case 'prob': probarSonido(x); break;
+    case 'empezar': cuentaYEmpezar(); break;
+    case 'dolor': A.tmp.nota = ($('fNota') || {}).value || A.tmp.nota; A.tmp.dolor = +x; render(); break;
+    case 'guardarSes': b.disabled = true; await SES.guardar({ dolor: A.tmp.dolor, nota: (($('fNota') || {}).value || '').trim() }); break;
+    case 'descartarSes': if (confirm('¿Descartar la sesión? Se borra y no se guarda.')) SES.descartar(); break;
+    case 'recSeguir': if (A.activa) { const o = A.activa; A.activa = null; SES.recuperar(o, true); } break;
+    case 'recCerrar': if (A.activa) { const o = A.activa; A.activa = null; SES.recuperar(o, false); } break;
+    case 'lectElegir': LECT.elegir(); break;
+    case 'lectPermiso': { const n = await LECT.leer(true); aviso(n != null ? n + ' día(s) leídos de Respiración.' : 'Sin permiso.'); render(); break; }
+    case 'dirElegir': DIR.elegir(); break;
+    case 'dirPermiso': await DIR.permiso(true); await DIR.leer(); render(); break;
+    case 'dirLeer': { const n = await DIR.leer(); aviso(n + ' sesión(es) nuevas desde la carpeta.'); render(); break; }
+    case 'desc': { const s = A.ses.find(z => z.id === x); if (s) descargar(SES.nombreDe(Date.parse(s.inicio)), JSON.stringify(s)); break; }
+    case 'descartar': { const s = A.ses.find(z => z.id === x); if (s && confirm('¿Descartar la sesión del ' + new Date(s.inicio).toLocaleString('es-DO') + '? Se borra del teléfono y de la carpeta, y no se puede deshacer.')) await descartarGuardada(x); break; }
+    case 'exportar': descargar('gdbt-respaldo_' + hoyKey() + '.json', JSON.stringify({ app: 'GDBT', tipo: 'respaldo', sesiones: A.ses })); break;
+    case 'borrarTodo': if (confirm('¿Borrar todas las sesiones, ajustes y grabaciones de este teléfono? No se puede deshacer.') && confirm('Segunda confirmación: ¿borrar todo?')) { for (const s of ['kv', 'ses', 'audio', 'crudo']) await DB.vaciar(s); location.reload(); } break;
+    case 'oir': if (SON_RESP[x]) { if (AU.buf[x]) { const s = AU.ctx.createBufferSource(); s.buffer = AU.buf[x]; s.connect(AU.g.resp); s.start(); } } else AU.frase(x); break;
+    case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
+    case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
+    case 'sonResp': A.aj.sonResp = x; guardarAj(); render(); break;
+    case 'irInicio': A.vista = 'inicio'; render(); break;
+  }
+});
+document.addEventListener('input', ev => {
+  const t = ev.target;
+  if (t.dataset.vol) { A.aj.vol[t.dataset.vol] = +t.value; const s = $('v_' + t.dataset.vol); if (s) s.textContent = t.value; AU.vol(); guardarAj(); }
+  if (t.dataset.ajr) { A.aj[t.dataset.ajr] = +t.value; if (t.dataset.ajr === 'retraso') { const s = $('v_ret'); if (s) s.textContent = t.value + ' ms'; } guardarAj(); }
+});
+document.addEventListener('change', async ev => {
+  const t = ev.target;
+  if (t.dataset.aj) { const [a, b] = t.dataset.aj.split('.'); const v = +t.value; if (!isFinite(v) || v <= 0) return; if (b) A.aj[a][b] = v; else A.aj[a] = v; guardarAj(); render(); }
+  if (t.dataset.audio && t.files[0]) {
+    const f = t.files[0], r = { nombre: f.name, blob: f, tipo: f.type };
+    await DB.put('audio', r, t.dataset.audio); A.audios[t.dataset.audio] = r; AU.iniciar(); await AU.cargarAudios(); render();
+  }
+  if (t.dataset.imp && t.files.length) {
+    let n = 0;
+    for (const f of t.files) { try { const o = JSON.parse(await f.text()); const L = o && o.tipo === 'respaldo' ? o.sesiones : [o]; for (const s of L) if (G.esV4(s) && !A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { } }
+    recalcular(); aviso(n + ' sesión(es) importadas.'); render();
+  }
+});
+
 function vSonido() {
   const h = ['<h1>Sonido y frases</h1>', boton('Volver', 'ver:inicio')];
   h.push(mezclador());
@@ -1787,79 +1551,17 @@ function filaAudio(k, nom, lim) {
   return '<div class="frase"><div><b>' + nom + '</b><div class="meta">' + (r ? esc(r.nombre) + (r.dur ? ' · ' + f1(r.dur) + ' s' : '') + (lim && r.dur && r.dur > lim - 0.2 ? ' <span class="warn">no cabe en la fase</span>' : '') : 'sin audio') + '</div></div>'
     + '<label class="btn sm">Elegir<input type="file" accept="audio/*" data-audio="' + k + '" hidden></label>' + (r ? boton('▶', 'oir:' + k, 'sm') + boton('Quitar', 'quitar:' + k, 'sm') : '') + '</div>';
 }
-function vAjustes() {
-  const a = A.aj, h = ['<h1>Ajustes</h1>', boton('Volver', 'ver:inicio')];
-  h.push(tarjeta('Respiración', '<div class="grid2"><label class="lbl">Inhala (s)<input type="number" min="1" max="15" step="0.1" data-aj="pacer.inh" value="' + a.pacer.inh + '"></label><label class="lbl">Exhala (s)<input type="number" min="1" max="20" step="0.1" data-aj="pacer.exh" value="' + a.pacer.exh + '"></label></div>'
-    + '<div class="meta">El enfriamiento dura 10 ciclos (' + G.mmss(10 * (a.pacer.inh + a.pacer.exh)) + ') o hasta que vuelvas a moverte.</div>'));
-  h.push(tarjeta('Detección', '<label class="lbl">Quietud que lanza el enfriamiento (s)<input type="number" min="1" max="6" step="0.5" data-aj="quietoS" value="' + a.quietoS + '"></label>'
-    + '<label class="lbl">Sensibilidad a la quietud (×' + a.sens + ')<input type="range" min="0.5" max="2" step="0.1" value="' + a.sens + '" data-ajr="sens"></label><div class="meta">Más alto = hace falta moverse más para que no cuente como quieto.</div>'
-    + '<div class="chips"><button class="chip' + (a.verDatos ? ' on' : '') + '" data-act="verDatos">Ver datos tenues en la pantalla negra</button></div>'));
-  h.push(tarjeta('Carpetas', '<div class="meta">Sesiones: ' + (A.dir.h ? esc(A.dir.h.name) + (A.dir.ok ? ' ✓' : ' (falta permiso)') : 'se descargan a Descargas') + '</div>' + boton('Elegir carpeta de sesiones', 'dirElegir', 'sm')
-    + '<div class="meta">Lecturas de Respiración: ' + (A.lect.h ? esc(A.lect.h.name) + (A.lect.ok ? ' ✓' : ' (falta permiso)') : 'sin carpeta') + '</div>' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + (A.lect.h ? boton('Releer', 'lectPermiso', 'sm') : '')));
-  h.push(tarjeta('Respaldo', boton('Exportar todas las sesiones', 'exportar', 'sm') + '<label class="btn sm">Importar sesiones<input type="file" accept=".json,application/json" multiple data-imp="1" hidden></label>'
-    + '<div class="meta">' + A.ses.length + ' sesiones en este teléfono.</div>' + boton('Borrar todo de este teléfono', 'borrarTodo', 'sm danger')));
-  h.push('<div class="meta">GDB talón ' + G.VERSION + ' · ' + esc(equipo) + '</div>');
-  return h.join('');
-}
-
-/* ---------------------------- acciones ---------------------------- */
-document.addEventListener('click', async ev => {
-  const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
-  const [k, x] = b.dataset.act.split(':');
-  AU.iniciar();
-  switch (k) {
-    case 'ver': A.vista = x; render(); break;
-    case 'prepOficial': case 'prepReflejo': case 'prepLibre': A.prep = prepDe({ prepOficial: 'oficial', prepReflejo: 'reflejo', prepLibre: 'libre' }[k]); A.vista = 'preparar'; render(); break;
-    case 'vel': A.prep.cfg.r0 = G.clampV(A.prep.cfg.r0 + +x); render(); break;
-    case 'setE': A.prep.cfg.e = x; render(); break;
-    case 'var': if (!A.prep.fijas) { A.prep.vars[x] = !A.prep.vars[x]; A.prep.cfg.vars = Object.assign({}, A.prep.vars); } render(); break;
-    case 'resp': A.prep.resp = x === '1'; A.aj.resp = A.prep.resp; guardarAj(); render(); break;
-    case 'prob': probarSonido(x); break;
-    case 'aCalib': CAL.paso = ''; CAL.msg = ''; CAL.res = null; CAL.serie = null; A.vista = 'calib'; render(); break;
-    case 'calEmpezar': CAL.paso = ''; CAL.msg = ''; CAL.res = null; CAL.activa = true; render(); CAL.empezar(!!A.prep.vars.Ro); render(); break;
-    case 'calCancelar': if (CAL.res && !CAL.activa) { CAL.res = null; CAL.msg = 'Cancelada.'; A.vista = 'calib'; render(); } else CAL.cancelar('Cancelada.'); break;
-    case 'dolor': A.tmp.dolor = +x; A.tmp.nota = ($('fNota') || {}).value || A.tmp.nota; render(); break;
-    case 'guardarSes': b.disabled = true; await SES.guardar({ dolor: A.tmp.dolor, nota: (($('fNota') || {}).value || '').trim() }); break;
-    case 'descartarSes': if (confirm('¿Descartar la sesión? Se borra y no se guarda.')) SES.descartar(); break;
-    case 'recSeguir': if (A.activa) { AU.iniciar(); await SEN.permiso(); SES.recuperar(A.activa, true); A.activa = null; } break;
-    case 'recCerrar': if (A.activa) { SES.recuperar(A.activa, false); A.activa = null; } break;
-    case 'lectElegir': LECT.elegir(); break;
-    case 'lectPermiso': { const n = await LECT.leer(true); aviso(n != null ? n + ' día(s) leídos de Respiración.' : 'Sin permiso.'); render(); break; }
-    case 'dirElegir': DIR.elegir(); break;
-    case 'dirPermiso': await DIR.permiso(true); await DIR.leer(); render(); break;
-    case 'dirLeer': { const n = await DIR.leer(); aviso(n + ' sesión(es) nuevas desde la carpeta.'); render(); break; }
-    case 'desc': { const s = A.ses.find(z => z.id === x); if (s) { const d = new Date(s.inicio), p = n => String(n).padStart(2, '0'); descargar('gdbt-sesion_' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '-' + p(d.getSeconds()) + '.json', JSON.stringify(s)); } break; }
-    case 'exportar': descargar('gdbt-respaldo_' + hoyKey() + '.json', JSON.stringify({ app: 'GDBT', tipo: 'respaldo', sesiones: A.ses })); break;
-    case 'borrarTodo': if (confirm('¿Borrar todas las sesiones, ajustes y grabaciones de este teléfono? No se puede deshacer.') && confirm('Segunda confirmación: ¿borrar todo?')) { for (const s of ['kv', 'ses', 'audio', 'crudo']) await DB.vaciar(s); location.reload(); } break;
-    case 'oir': if (SON_RESP[x]) { const s = AU.ctx.createBufferSource(); if (AU.buf[x]) { s.buffer = AU.buf[x]; s.connect(AU.g.resp); s.start(); } } else AU.frase(x); break;
-    case 'sonResp': A.aj.sonResp = x; guardarAj(); render(); break;
-    case 'irInicio': A.vista = 'inicio'; render(); break;
-    case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
-    case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
-  }
-});
-document.addEventListener('input', ev => {
-  const t = ev.target;
-  if (t.dataset.vol) { A.aj.vol[t.dataset.vol] = +t.value; const s = $('v_' + t.dataset.vol); if (s) s.textContent = t.value; AU.vol(); guardarAj(); }
-  if (t.dataset.ajr) { A.aj[t.dataset.ajr] = +t.value; guardarAj(); }
-});
-document.addEventListener('change', async ev => {
-  const t = ev.target;
-  if (t.dataset.aj) { const [a, b] = t.dataset.aj.split('.'); const v = +t.value; if (!isFinite(v) || v <= 0) return; if (b) A.aj[a][b] = v; else A.aj[a] = v; guardarAj(); render(); }
-  if (t.dataset.audio && t.files[0]) {
-    const f = t.files[0], r = { nombre: f.name, blob: f, tipo: f.type };
-    await DB.put('audio', r, t.dataset.audio); A.audios[t.dataset.audio] = r; AU.iniciar(); await AU.cargarAudios(); render();
-  }
-  if (t.dataset.imp && t.files.length) {
-    let n = 0;
-    for (const f of t.files) { try { const o = JSON.parse(await f.text()); const L = o && o.tipo === 'respaldo' ? o.sesiones : [o]; for (const s of L) if (G.esV4(s) && !A.ses.some(x => x.id === s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { } }
-    recalcular(); aviso(n + ' sesión(es) importadas.'); render();
-  }
-});
 function probarSonido(k) {
   const ahora = performance.now();
   if (k === 'metro') for (let i = 0; i < 4; i++) AU.clic(ahora + 150 + i * 700, ['E1', 'E2', 'E3', 'E4'][i]);
   else if (k === 'resp') { AU.aireIniciar(ahora); setTimeout(() => { if (!SES.s || SES.s.fin) AU.aireParar(); }, (A.aj.pacer.inh + A.aj.pacer.exh) * 1000 - 100); probarSonido.loop(); }
+  else if (k === 'retraso') {
+    // 8 clics de E4 y el recuadro destella con el retraso elegido: deben coincidir
+    for (let i = 0; i < 8; i++) {
+      const t = ahora + 200 + i * 750; AU.clic(t, 'E4');
+      setTimeout(() => { const d = $('pRet'); if (d) { d.classList.add('pulso'); setTimeout(() => d.classList.remove('pulso'), 160); } }, t - ahora + (A.aj.retraso || 0));
+    }
+  }
   else if (k === 'frases') { const d = AU.frase('entrada'); if (!d) AU.decir('Uno', 1); }
   else if (k === 'todo') {
     AU.aireIniciar(ahora); probarSonido.loop();
@@ -1880,6 +1582,7 @@ probarSonido.loop = () => { clearInterval(probarSonido.t); probarSonido.t = setI
     A.activa = (await DB.get('kv', 'activa')) || null;
     A.lect.h = (await DB.get('kv', 'lect')) || null; A.lect.datos = (await DB.get('kv', 'lecturas')) || null;
     A.dir.h = (await DB.get('kv', 'dirSes')) || null;
+    A.desc = new Set((await DB.get('kv', 'descartadas')) || []);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
   } catch (e) { aviso('No se pudo abrir el almacenamiento: ' + e.message, 8000); }
