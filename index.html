@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
 <title>GDB talón</title>
 <style>
 :root{color-scheme:dark;--bg:#0d0f12;--card:#171a1f;--borde:#262b33;--txt:#e8e8e8;--meta:#9aa3ad;--acc:#f08a3c;--ok:#5fd38a;--mal:#ff6b6b;--ama:#e6c35c}
@@ -116,7 +119,7 @@ h2{font-size:18px;margin:18px 0 6px}
    ===================================================================== */
 'use strict';
 const G = {};
-G.VERSION = 't0.3.0';
+G.VERSION = 't0.3.1';
 G.DIA = 86400000;
 G.MIN = 10; G.TOPE = 120; G.PASO = 5;
 G.T2_MAX = Infinity;      // talón v0.2: sin tope de tipos 2 (la meta es ≥ 10 enfriamientos)
@@ -956,7 +959,7 @@ const PRUEBA = /[?&]prueba=1/.test(location.search);   // solo para las pruebas 
 const f1 = x => x == null ? '—' : (Math.round(x * 10) / 10).toLocaleString('es-DO');
 const hoyKey = () => G.diaKey(Date.now());
 const AJ_DEF = { vol: { general: 90, metro: 70, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, verDatos: true, retraso: 0 };
-const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set(), pc: null, fh: {}, hv: new Set() };
+const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set(), pc: null, fh: {}, hv: new Set(), instalada: false, permLog: [], instalar: null };
 let equipo = '';
 if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['model']).then(v => { equipo = v.model || ''; }).catch(() => { });
 
@@ -1395,6 +1398,7 @@ function vInicio() {
       + (Date.now() - o.ultimoEpoch > G.PAUSA_MAX_S * 1000 ? '<div class="meta warn">Pasaron más de 5 min: solo se puede cerrar y guardar.</div>' : boton('Seguir la sesión', 'recSeguir', 'acc'))
       + boton('Terminar y guardar lo que hay', 'recCerrar'), 'warn-card'));
   }
+  h.push(tarjetaAcceso());
   const ht = G.hoyToca(A.ses, Date.now());
   const nomT = { oficial: 'Oficial', reflejo: 'Reflejo', tolerancia: 'Reflejo' };
   let tx = ht.toca === 'hecho' ? 'Hoy ya hiciste: ' + (nomT[ht.hecho] || ht.hecho) + '. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + G.fechaTxt(ht.fechaSig) + '.' : ht.toca === 'descanso' ? 'Hoy toca descanso. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + G.fechaTxt(ht.fechaSig) + '.' : 'Hoy toca: <b>' + (nomT[ht.toca] || ht.toca) + '</b>' + (ht.atraso ? ' (con ' + ht.atraso + ' día' + (ht.atraso > 1 ? 's' : '') + ' de atraso: todo se corre)' : '') + '.';
@@ -1403,7 +1407,7 @@ function vInicio() {
   const sem = G.semaforo(st, A.ses, manana(), Date.now()), V = LECT.vfcHoy(), H = LECT.hoy();
   let ls = '<div class="sem ' + sem.color + '">' + { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' }[sem.color] + (sem.motivos.length ? ': ' + esc(sem.motivos.join(', ')) : '') + '</div>';
   if (!A.lect.h) ls += '<div class="meta">Sin carpeta de lecturas de Respiración. ' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + '</div>';
-  else if (!A.lect.ok) ls += '<div class="meta">Falta permiso para leer las lecturas. ' + boton('Dar permiso', 'lectPermiso', 'sm') + '</div>';
+  else if (!A.lect.ok) ls += '<div class="meta">Falta permiso para leer las lecturas (botón «Dar acceso a las carpetas»).</div>';
   else {
     ls += '<div class="meta">Rigidez de hoy: ' + (H && H.rigidez != null ? H.rigidez + '/10' : '—') + '</div>';
     ls += '<div class="meta">VFC de hoy: ' + (V ? 'ln ' + f1(V.ln) + ' · RMSSD ' + Math.round(V.rmssd) + ' ms' + (V.fc ? ' · FC ' + Math.round(V.fc) : '') + ' (' + (V.prot === 'pos3' ? 'acostado' : 'sentado') + ')' + (V.cat ? ' · ' + V.cat : ' · faltan días para tu rango') + (V.ver ? ' · Respiración: ' + esc(V.ver) : '') : 'sin lectura') + '</div>';
@@ -1421,7 +1425,6 @@ function vInicio() {
   const mot = pO.ok ? pO.motivo : pR.ok ? pR.motivo : pO.motivo;
   if (mot) h.push('<div class="meta warn">' + esc(mot) + '</div>');
   if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
-  else if (!A.dir.ok) h.push('<div class="meta">Falta permiso para la carpeta de sesiones. ' + boton('Dar permiso', 'dirPermiso', 'sm') + '</div>');
   return h.join('');
 }
 function descCfg(c) {
@@ -1515,6 +1518,11 @@ function vAjustes() {
   h.push(tarjeta('Barra de respiración (sin sonido)', '<div class="grid2"><label class="lbl">Inhala (s)<input type="number" min="1" max="15" step="0.1" data-aj="pacer.inh" value="' + a.pacer.inh + '"></label><label class="lbl">Exhala (s)<input type="number" min="1" max="20" step="0.1" data-aj="pacer.exh" value="' + a.pacer.exh + '"></label></div>'
     + '<div class="meta">El enfriamiento dura 10 ciclos (' + G.mmss(10 * (a.pacer.inh + a.pacer.exh)) + ') o hasta que toques «Se fue».</div>'));
   h.push(tarjeta('Pantalla', '<div class="chips"><button class="chip' + (a.verDatos ? ' on' : '') + '" data-act="verDatos">Ver ritmo y tiempo durante la sesión</button></div><div class="meta">Los enfriamientos (n/10) se ven siempre. El retraso de audífonos está en la prueba de sonido.</div>'));
+  h.push(tarjeta('Permisos y app', '<div class="meta">Abierta como: <b>' + (A.instalada ? 'app instalada' : 'pestaña de Chrome') + '</b></div>'
+    + (!A.instalada ? (A.instalar ? boton('Instalar GDB talón', 'instalarApp', 'sm') : '<div class="meta">Para instalar: menú ⋮ de Chrome → «Instalar app». Si solo ves «Añadir a pantalla de inicio», recarga la página una vez.</div>') : '')
+    + boton('Dar acceso a las carpetas', 'darAcceso', 'sm')
+    + '<div class="meta" style="margin-top:8px">Cómo encontró los permisos al abrir (lo más nuevo arriba):</div>'
+    + (A.permLog.length ? '<table class="t"><tr><th>Cuándo</th><th>Como</th><th>Sesiones</th><th>Lecturas</th></tr>' + A.permLog.map(r => '<tr><td>' + new Date(r.t).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (r.cuando === 'botón' ? ' (botón)' : '') + '</td><td>' + (r.instalada ? 'app' : 'Chrome') + '</td><td>' + (nomPerm[r.ses] || r.ses) + '</td><td>' + (nomPerm[r.lect] || r.lect) + '</td></tr>').join('') + '</table>' : '<div class="meta">Todavía sin registros.</div>')));
   h.push(tarjeta('Carpetas', '<div class="meta">Sesiones: ' + (A.dir.h ? esc(A.dir.h.name) + (A.dir.ok ? ' ✓' : ' (falta permiso)') : 'se descargan a Descargas') + '</div>' + boton('Elegir carpeta de sesiones', 'dirElegir', 'sm')
     + '<div class="meta">Lecturas de Respiración: ' + (A.lect.h ? esc(A.lect.h.name) + (A.lect.ok ? ' ✓' : ' (falta permiso)') : 'sin carpeta') + '</div>' + boton('Elegir carpeta Lecturas', 'lectElegir', 'sm') + (A.lect.h ? boton('Releer', 'lectPermiso', 'sm') : '')));
   h.push(tarjeta('Respaldo', boton('Exportar todas las sesiones', 'exportar', 'sm') + '<label class="btn sm">Importar sesiones<input type="file" accept=".json,application/json" multiple data-imp="1" hidden></label>'
@@ -1721,6 +1729,8 @@ document.addEventListener('click', async ev => {
     case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
     case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
     case 'irInicio': A.vista = 'inicio'; render(); break;
+    case 'darAcceso': await darAcceso(); break;
+    case 'instalarApp': if (A.instalar) { A.instalar.prompt(); try { await A.instalar.userChoice; } catch (e) { } A.instalar = null; render(); } break;
     case 'hitosVistos': await marcarVistos(pendientes()); A.vista = 'inicio'; render(); break;
   }
 });
@@ -1776,6 +1786,36 @@ function probarSonido(k) {
   }
 }
 
+/* ---------------------------- v0.3.1: app instalable ---------------------------- */
+A.instalada = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.instalar = e; if (['inicio', 'ajustes'].indexOf(A.vista) >= 0) render(); });
+window.addEventListener('appinstalled', () => { A.instalar = null; aviso('GDB talón instalada. Ábrela desde su ícono.', 6000); });
+/* pide las dos carpetas seguidas con un solo botón */
+async function darAcceso() {
+  const d = A.dir.h ? await DIR.permiso(true) : null;
+  const l = A.lect.h ? (await LECT.leer(true)) != null : null;
+  if (d) await DIR.leer();
+  await anotarPermisos('botón');
+  aviso('Sesiones: ' + (d == null ? 'sin carpeta' : d ? 'acceso ✓' : 'sin acceso') + ' · Lecturas: ' + (l == null ? 'sin carpeta' : l ? 'acceso ✓' : 'sin acceso'), 5000);
+  render();
+}
+/* registro de cómo encontró los permisos cada apertura (para saber si Android los guarda) */
+async function estadoDe(h, modo) { if (!h) return 'sin carpeta'; try { return await h.queryPermission({ mode: modo }); } catch (e) { return 'error'; } }
+async function anotarPermisos(cuando) {
+  const r = { t: Date.now(), cuando: cuando, instalada: A.instalada, ses: await estadoDe(A.dir.h, 'readwrite'), lect: await estadoDe(A.lect.h, 'read') };
+  A.permLog = [r].concat(A.permLog).slice(0, 10);
+  try { await DB.put('kv', A.permLog, 'permLog'); } catch (e) { }
+}
+function tarjetaAcceso() {
+  const faltan = (A.dir.h && !A.dir.ok) || (A.lect.h && !A.lect.ok);
+  let h = '';
+  if (faltan) h += tarjeta('Acceso a las carpetas', '<div class="meta">Chrome pidió de nuevo permiso para: ' + [A.dir.h && !A.dir.ok ? 'Sesiones' : '', A.lect.h && !A.lect.ok ? 'Lecturas' : ''].filter(Boolean).join(' y ') + '.</div>' + boton('Dar acceso a las carpetas', 'darAcceso', 'acc'), 'warn-card');
+  if (!A.instalada && A.instalar) h += tarjeta('Instala GDB talón', '<div class="meta">Como app instalada, Chrome puede conservar el acceso a las carpetas.</div>' + boton('Instalar', 'instalarApp', 'sm'));
+  return h;
+}
+const nomPerm = { granted: 'concedido', prompt: 'preguntar', denied: 'negado', 'sin carpeta': 'sin carpeta', error: 'error' };
+
 /* ---------------------------- arranque ---------------------------- */
 (async function () {
   try {
@@ -1787,10 +1827,14 @@ function probarSonido(k) {
     A.lect.h = (await DB.get('kv', 'lect')) || null; A.lect.datos = (await DB.get('kv', 'lecturas')) || null;
     A.dir.h = (await DB.get('kv', 'dirSes')) || null;
     A.desc = new Set((await DB.get('kv', 'descartadas')) || []);
+    A.permLog = (await DB.get('kv', 'permLog')) || [];
     A.pc = (await DB.get('kv', 'pc')) || null; A.fh = (await DB.get('kv', 'frasesHitos')) || {}; A.hv = new Set((await DB.get('kv', 'hitosVistos')) || []);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
   } catch (e) { aviso('No se pudo abrir el almacenamiento: ' + e.message, 8000); }
+  try { await anotarPermisos('al abrir'); } catch (e) { }
+  if (A.dir.h) await DIR.permiso(false);
+  if (A.lect.h) { A.lect.ok = await permisoDe(A.lect.h, 'read', false); }
   recalcular();
   if (!A.activa && pendientes().some(x => (A.fh[x.n] || '').trim())) A.vista = 'hitos';   // hitos cruzados que aún no viste (con frase escrita)
   render();
