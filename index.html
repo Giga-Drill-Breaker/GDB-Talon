@@ -78,7 +78,27 @@ body.v-sesion,body.v-cuenta{background:#000}
 .cBot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cBot button{padding:12px 0;border-radius:10px;font-size:16px;border:1px solid #444;background:transparent;color:#ddd}
 .cBot #cTerminar{background:#1e63c4;border-color:#1e63c4;color:#fff}
-.fq .btn{float:right;margin:0 0 0 8px}
+.fq{display:flex;align-items:center;justify-content:space-between;gap:8px}.fq .btn{order:2;flex-shrink:0;margin:0}
+/* v0.3: pestañas, camino, hitos, mapa, gráficos */
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 8px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:5}
+.tab{font:inherit;font-size:14px;border:0;border-radius:9px;padding:9px 0;background:#1b1f25;color:var(--meta)}
+.tab.on{background:#e8e8e8;color:#111;font-weight:600}
+.fila2{display:flex;justify-content:space-between;align-items:baseline}.numG{font-size:26px;font-weight:700}
+.trk{position:relative;height:10px;background:#262b33;border-radius:5px;margin:22px 4px 22px}
+.fil{position:absolute;left:0;top:0;bottom:0;background:#e8e8e8;border-radius:5px;min-width:3px}
+.mk{position:absolute;top:-4px;width:2px;height:18px;background:#4b5260}.mk.ok{background:#e8e8e8}
+.mk span{position:absolute;top:20px;left:-14px;width:30px;text-align:center;font-size:11px;color:#6b7280}.mk.ok span{color:#cfd3da}
+svg.ch{width:100%;height:auto;display:block;margin-top:6px}
+table.t{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+table.t th{color:#7d838e;font-weight:400;font-size:12px;text-align:left;padding:4px 2px}
+table.t td{padding:6px 2px;border-top:1px solid #222630}
+table.t tr.sig td{color:#cfd3da}table.t tr.fut td{color:#5b616c}
+table.mapa th,table.mapa td{text-align:center}table.mapa td.n{text-align:left;color:#cfd3da}
+table.mapa td.bloq{color:#3e434d}table.mapa td.hecho{color:#cfd3da}table.mapa td.actual{background:#e8e8e8;color:#111;font-weight:700;border-radius:6px}
+.chip.st{font-size:13px;padding:6px 10px}.chip.st.actual{border-color:#e8e8e8;color:#e8e8e8}.chip.st.hecho{color:#cfd3da}.chip.st.bloq{color:#5b616c}
+.card.hito{border-color:#e8e8e8;text-align:center}.numH{font-size:48px;font-weight:700;line-height:1.2}.frH{font-size:19px;margin:8px 0}
+.lbl input[type=text]{width:100%;font:inherit;background:#0f1216;color:var(--txt);border:1px solid var(--borde);border-radius:8px;padding:8px;margin-top:4px}
+h2{font-size:18px;margin:18px 0 6px}
 
 </style>
 </head>
@@ -96,7 +116,7 @@ body.v-sesion,body.v-cuenta{background:#000}
    ===================================================================== */
 'use strict';
 const G = {};
-G.VERSION = 't0.2.1';
+G.VERSION = 't0.3.0';
 G.DIA = 86400000;
 G.MIN = 10; G.TOPE = 120; G.PASO = 5;
 G.T2_MAX = Infinity;      // talón v0.2: sin tope de tipos 2 (la meta es ≥ 10 enfriamientos)
@@ -114,6 +134,7 @@ G.VENT_VEL = 1800;        // velocidad: cuentan los primeros 30 min de reloj
 G.TOPE_MED = 3600;        // prueba inicial y evaluación: tope de 60 min
 G.TOPE_PAT = 3600;        // W y Random: completar el objetivo antes de 60 min
 G.OBJ_PAT_S = 1800;       // objetivo de W y Random: los pulsos de 30 min
+G.META_VEL = 100; G.META_S = 900;   // talón v0.3: meta de la estación de velocidad = 100/min sostenido 15 min limpios
 G.FALLOS = 3;             // velocidad: 3 sin subir cierran la estación · W/Random: 3 fallos bajan las velocidades 5
 G.VOL_INI = 2500; G.VOL_PASO = 500;
 G.volTope = h => h === 3 ? 10000 : 5000;
@@ -288,7 +309,7 @@ G.Motor = class {
     const m = this.c.modo;
     if (m === 'patron') return this.off < 0 ? G.REC_S : null;
     if (this.r < this.rObj) return G.REC_S;
-    if (m === 'velocidad') return this.vel120 ? null : G.VEL_S;
+    if (m === 'velocidad') return this.vel120 ? null : (this.r >= G.META_VEL ? G.META_S : G.VEL_S);
     if ((m === 'prueba' || m === 'eval') && !this.cerrada) return G.RAMPA_S;
     if (m === 'reflejo' && this.r < G.TOPE) return G.REC_S;   // v2.5: Reflejo sube 5 con 5 min limpios (no mueve el mapa)
     return null;
@@ -353,7 +374,7 @@ G.Motor = class {
     if (m === 'reflejo') { if (this.r >= G.TOPE) return; this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); return; }
     if (m === 'velocidad') {
       if (!this.cerrada && this.sost.indexOf(this.r) < 0) this.sost.push(this.r);
-      if (this.r >= G.TOPE) { this.vel120 = true; return; }
+      if (this.r >= G.META_VEL) { this.vel120 = true; if (!this.cerrada) this._cerrar({ motivo: 'meta', meta: true }); return; }   // v0.3: 15 min limpios a 100 = meta
       this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); return;
     }
     if ((m === 'prueba' || m === 'eval') && !this.cerrada) {
@@ -369,7 +390,13 @@ G.Motor = class {
   }
   _tope() {
     const m = this.c.modo;
-    if (m === 'velocidad') this._cerrar({ motivo: 'ventana' });
+    if (m === 'velocidad') {
+      // v0.3: si al cerrar la ventana vas a 100, la medición sigue hasta completar el intento de 15 min (una sola vez)
+      if (this.r >= G.META_VEL && !this.extendida && (this.fase === 'run' || this.fase === 'enfr' || this.fase === 'prueba')) {
+        this.extendida = true; this.c.tope = (this.t - this.t0) / 1000 + Math.max(1, G.META_S - (this.fase === 'run' ? this.limpio : 0)) + 1; return;
+      }
+      this._cerrar({ motivo: 'ventana' });
+    }
     else if (m === 'patron') this._cerrar({ aprobado: false, motivo: 'tope' });
     else this._cerrar({ max: this.lastOk != null ? this.lastOk : Math.max(G.MIN, this.r - G.PASO), motivo: 'tope', sinLimpio: this.lastOk == null });
   }
@@ -484,7 +511,7 @@ G.Motor = class {
     if (!this.mide) return m === 'reflejo' ? 'reflejo' : 'libre';
     if (!this.cerrada) return 'incompleta';
     if (m === 'prueba' || m === 'eval') return 'medido';
-    if (m === 'velocidad') return this.med.best == null ? 'fallo' : (this.med.best > this.r0 ? 'sube' : 'mantiene');
+    if (m === 'velocidad') return this.med.meta ? 'meta' : this.med.best == null ? 'fallo' : (this.med.best > this.r0 ? 'sube' : 'mantiene');
     return this.med.aprobado ? 'aprobado' : 'fallo';
   }
   res() {
@@ -762,18 +789,26 @@ G.reconstruir = function (sesiones, disp, ahora) {
     if (st.valv.cong) { ev(t, G.nombreEst(st) + ': registrada, pero la progresión está congelada (' + st.valv.motivo + ').', 'congelada'); continue; }
     // ---- estaciones ----
     if (st.est === 'prueba') {
-      st.vel = { arranque: G.clampV(M.techo), sinSubir: 0 }; st.bajaIni = 0;
-      ev(t, 'Prueba inicial: techo de E4 en ' + st.vel.arranque + (M.sinLimpio ? ' (sin 5 min limpios en E4)' : '') + '. Sigue: velocidad E4.', 'medido');
-      if (st.vel.arranque >= G.TOPE) { st.max.E4 = G.TOPE; aEval(t); } else st.est = 'velocidad';
+      st.vel = { arranque: Math.min(G.META_VEL, G.clampV(M.techo)), sinSubir: 0 }; st.bajaIni = 0;
+      ev(t, 'Prueba inicial: techo de E4 en ' + G.clampV(M.techo) + (M.sinLimpio ? ' (sin 5 min limpios en E4)' : '') + '. Sigue: velocidad E4 (meta ' + G.META_VEL + ' × 15 min).', 'medido');
+      st.est = 'velocidad';
     } else if (st.est === 'velocidad') {
-      if (r.resultado === 'sube') {
-        st.vel.arranque = M.best; st.vel.sinSubir = 0;
-        ev(t, 'Velocidad E4: sostuviste ' + M.best + ' (10 min limpios). Mañana arrancas ahí.', 'sube');
-        if (M.best >= G.TOPE) { st.max.E4 = G.TOPE; aEval(t); }
-      } else {
+      /* v0.3: la estación solo se cierra con la meta (100/min, 15 min limpios). 3 fallos seguidos bajan el arranque 5; «mantienes» no es fallo */
+      if (r.resultado === 'meta') {
+        st.vel.arranque = G.META_VEL; st.vel.sinSubir = 0; st.max.E4 = G.META_VEL;
+        ev(t, 'Velocidad E4: ¡meta! ' + G.META_VEL + '/min sostenido 15 min limpios.', 'sube'); aEval(t);
+      } else if (r.resultado === 'sube') {
+        st.vel.arranque = Math.min(G.META_VEL, M.best); st.vel.sinSubir = 0;
+        ev(t, 'Velocidad E4: sostuviste ' + M.best + ' (10 min limpios). La próxima arrancas ahí.', 'sube');
+      } else if (r.resultado === 'fallo') {
         st.vel.sinSubir++;
-        ev(t, 'Velocidad E4: ' + (r.resultado === 'fallo' ? 'no pasa (' + G.motivoFallo(r) + ')' : 'mantienes ' + M.best) + ' · ' + st.vel.sinSubir + ' de ' + G.FALLOS + ' sin subir.', r.resultado);
-        if (st.vel.sinSubir >= G.FALLOS) { st.max.E4 = st.vel.arranque; aEval(t); }
+        if (st.vel.sinSubir >= G.FALLOS) {
+          st.vel.arranque = G.clampV(st.vel.arranque - G.PASO); st.vel.sinSubir = 0;
+          ev(t, 'Velocidad E4: tercer fallo seguido (' + G.motivoFallo(r) + '). El arranque baja a ' + st.vel.arranque + '.', 'baja');
+        } else ev(t, 'Velocidad E4: no pasa (' + G.motivoFallo(r) + ') · fallo ' + st.vel.sinSubir + ' de ' + G.FALLOS + '.', 'fallo');
+      } else {
+        st.vel.sinSubir = 0;
+        ev(t, 'Velocidad E4: mantienes ' + M.best + '.', 'mantiene');
       }
     } else if (st.est === 'eval') {
       const O = G.ordenEval(st.ruta), e = O[st.evalIdx];
@@ -863,6 +898,35 @@ G.rehacer = function (cfg, rnd, acts, finT, finMot) {
   if (m.fase !== 'fin' && finT != null) { toma(finT); if (m.fase !== 'fin') m.terminar(finMot || 'manual', finT); }
   return { motor: m, pulsos: P, acts: hechas };
 };
+/* talón v0.3: camino a los 1000 enfriamientos. Suma todas las sesiones (las del talón y el resumen del PC).
+   Velocidad vigente = la sostenida 10 min sin tipo 2 de la última oficial que la midió (en la prueba inicial, su techo). */
+G.HITOS = [10, 25, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+G.ESPERADA = { 100: 25, 200: 35, 300: 45, 400: 50, 500: 60, 600: 65, 700: 75, 800: 85, 900: 90, 1000: 100 };
+G.camino = function (sesiones, pc, ahora) {
+  ahora = ahora || Date.now();
+  const E = [];
+  ((pc && pc.sesiones) || []).forEach(p => E.push({ t: Date.parse(p.inicio), enfr: p.enfr || 0, vel: p.best != null ? p.best : null, origen: 'dedo', id: 'pc-' + p.inicio, tipo: p.tipo }));
+  (sesiones || []).filter(G.esV4).forEach(s => {
+    const r = s.res || {}, M = r.med || {};
+    let vel = null;
+    if (s.tipo === 'oficial' && s.cfg) { if (s.cfg.modo === 'prueba' && M.techo != null) vel = Math.min(G.META_VEL, M.techo); else if (s.cfg.modo === 'velocidad' && M.best != null) vel = M.best; }
+    E.push({ t: Date.parse(s.inicio), enfr: (r.total && r.total.enfr) || 0, vel: vel, origen: 'talon', id: s.id, tipo: s.tipo === 'oficial' ? 'oficial' : 'reflejo' });
+  });
+  E.sort((a, b) => a.t - b.t);
+  let cum = 0, vig = null, vigO = null;
+  const puntos = [], hitos = [];
+  E.forEach(e => {
+    const prev = cum; cum += e.enfr;
+    if (e.vel != null) { vig = e.vel; vigO = e.origen; puntos.push({ n: cum, v: e.vel, origen: e.origen, t: e.t }); }
+    G.HITOS.forEach(h => { if (prev < h && cum >= h) hitos.push({ n: h, t: e.t, vel: vig, origen: vigO, esperada: G.ESPERADA[h] || null, id: e.id, tipo: e.tipo }); });
+    e.cum = cum;
+  });
+  const desde = ahora - 28 * 864e5, rec = E.filter(e => e.t >= desde).reduce((a, e) => a + e.enfr, 0), porSem = rec / 4;
+  const sig = G.HITOS.find(h => h > cum) || null;
+  const llegada = cum >= 1000 ? null : porSem > 0 ? ahora + (1000 - cum) / porSem * 7 * 864e5 : null;
+  const t0 = puntos.find(p => p.origen === 'talon');
+  return { total: cum, sesiones: E, puntos: puntos, hitos: hitos, vigente: vig, vigenteOrigen: vigO, porSemana: Math.round(porSem * 10) / 10, siguiente: sig, faltan: sig ? sig - cum : 0, esperadaSig: sig ? G.ESPERADA[sig] || null : null, llegada: llegada, inicioTalon: t0 ? { n: t0.n, v: t0.v } : null };
+};
 /* talón v0.2.1: calendario bloqueado. Orden fijo O – O – R – – : un día de descanso después de cada oficial
    y dos después del Reflejo. Solo se habilita la sesión que toca, el día que toca; si te atrasas, todo se corre. */
 G.puede = function (tipo, st, sesiones, sem, ahora) {
@@ -892,7 +956,7 @@ const PRUEBA = /[?&]prueba=1/.test(location.search);   // solo para las pruebas 
 const f1 = x => x == null ? '—' : (Math.round(x * 10) / 10).toLocaleString('es-DO');
 const hoyKey = () => G.diaKey(Date.now());
 const AJ_DEF = { vol: { general: 90, metro: 70, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, verDatos: true, retraso: 0 };
-const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set() };
+const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set(), pc: null, fh: {}, hv: new Set() };
 let equipo = '';
 if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['model']).then(v => { equipo = v.model || ''; }).catch(() => { });
 
@@ -1268,8 +1332,10 @@ const SES = {
     return { nombre: SES.nombreDe(s.inicioEpoch), o: o };
   },
   async guardar(final) {
+    const HS = hitosDeSesion();
     const { nombre, o } = SES.archivo(final), txt = JSON.stringify(o);
     await DB.put('ses', o); A.ses = A.ses.filter(x => x.id !== o.id).concat([o]); recalcular();
+    await marcarVistos(HS);
     const enCarpeta = await DIR.escribir(nombre, txt);
     if (!enCarpeta) descargar(nombre, txt);
     await DB.del('kv', 'activa');
@@ -1312,7 +1378,7 @@ async function descartarGuardada(id) {
    PANTALLAS
    ===================================================================== */
 function render() {
-  const v = A.vista, R = { listo: vListo, inicio: vInicio, preparar: vPreparar, cuenta: vCuenta, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido }[v] || vInicio;
+  const v = A.vista, R = { listo: vListo, inicio: vInicio, preparar: vPreparar, cuenta: vCuenta, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido, mapa: vMapa, hitos: vHitos }[v] || vInicio;
   document.body.className = 'v-' + v;
   $('app').innerHTML = R();
   if (v === 'sesion') montarSesion();
@@ -1321,7 +1387,7 @@ function tarjeta(t, cuerpo, cls) { return '<div class="card ' + (cls || '') + '"
 function boton(txt, act, cls, extra) { return '<button class="btn ' + (cls || '') + '" data-act="' + act + '"' + (extra || '') + '>' + txt + '</button>'; }
 
 function vInicio() {
-  const st = A.st, h = [];
+  const st = A.st, h = [tabs('inicio')];
   h.push('<h1>GDB talón <span class="ver">v' + G.VERSION.replace(/^t/, '') + '</span></h1>');
   if (A.activa) {
     const o = A.activa;
@@ -1343,8 +1409,10 @@ function vInicio() {
     ls += '<div class="meta">VFC de hoy: ' + (V ? 'ln ' + f1(V.ln) + ' · RMSSD ' + Math.round(V.rmssd) + ' ms' + (V.fc ? ' · FC ' + Math.round(V.fc) : '') + ' (' + (V.prot === 'pos3' ? 'acostado' : 'sentado') + ')' + (V.cat ? ' · ' + V.cat : ' · faltan días para tu rango') + (V.ver ? ' · Respiración: ' + esc(V.ver) : '') : 'sin lectura') + '</div>';
   }
   h.push(tarjeta('Semáforo', ls));
+  h.push(tarjetaCamino(camino(), true));
   let mp = '<div class="meta">' + esc(G.lugar(st)) + ' · <b>' + esc(G.nombreEst(st)) + '</b></div>';
   if (st.cfg) mp += '<div class="meta">' + descCfg(st.cfg) + '</div>';
+  if (st.est === 'velocidad') mp += '<div class="meta">Arranque ' + st.vel.arranque + ' → meta ' + G.META_VEL + ' × 15 min</div>';
   mp += '<div class="meta">Combustible total: ' + Math.round(st.comb).toLocaleString('es-DO') + ' · oficiales ' + st.oficiales + '</div>';
   if (st.valv.cong) mp += '<div class="warn">Progresión congelada: ' + esc(st.valv.motivo) + '</div>';
   h.push(tarjeta('Mapa', mp));
@@ -1352,7 +1420,6 @@ function vInicio() {
   h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', pO.ok ? 'acc' : '', pO.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo', pR.ok ? 'acc' : '', pR.ok ? '' : ' disabled') + '</div>');
   const mot = pO.ok ? pO.motivo : pR.ok ? pR.motivo : pO.motivo;
   if (mot) h.push('<div class="meta warn">' + esc(mot) + '</div>');
-  h.push('<div class="fila3">' + boton('Historial', 'ver:historial') + boton('Sonido y frases', 'ver:sonido') + boton('Ajustes', 'ver:ajustes') + '</div>');
   if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
   else if (!A.dir.ok) h.push('<div class="meta">Falta permiso para la carpeta de sesiones. ' + boton('Dar permiso', 'dirPermiso', 'sm') + '</div>');
   return h.join('');
@@ -1419,8 +1486,9 @@ function montarSesion() {
 }
 function vFinal() {
   const s = SES.s, r = s.res.res, h = [];
-  const nomRes = { medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
+  const nomRes = { meta: '¡Meta! 100 × 15 min', medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
   h.push('<h1>Sesión terminada</h1>');
+  hitosDeSesion().forEach(x => h.push(tarjetaHito(x)));
   let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
   if (r.med) { const m = r.med; t += '<div class="meta">' + (m.techo != null ? 'Techo de E4: ' + m.techo : m.max != null ? 'Máximo: ' + m.max : m.best != null ? 'Sostuviste: ' + m.best : m.objetivo ? 'Pulsos: ' + m.pulsos + ' de ' + m.objetivo : '') + '</div>'; }
   t += '<div class="meta">' + r.total.pulsos + ' pulsos · Combustible: <b>' + r.comb + '</b></div>';
@@ -1439,23 +1507,11 @@ function vFinal() {
 function vListo() {
   return '<div class="listo"><div class="meta">' + esc(A.tmp.guardada || '') + '</div><div class="sub">Sublima esa energía</div><div class="big2">Ve a Respiración</div><div class="meta">Abre tu app de Respiración desde su acceso directo.</div></div>' + boton('Volver al inicio', 'irInicio');
 }
-function vHistorial() {
-  const L = A.ses.slice().sort((a, b) => a.inicio < b.inicio ? 1 : -1), h = ['<h1>Historial</h1>'];
-  h.push(boton('Volver', 'ver:inicio'));
-  if (A.dir.h) h.push(boton('Releer la carpeta de sesiones', 'dirLeer', 'sm'));
-  if (!L.length) h.push('<div class="meta">Todavía no hay sesiones.</div>');
-  L.forEach(s => {
-    const r = s.res;
-    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + (s.version ? ' <span class="ver">' + esc(s.version) + '</span>' : ''),
-      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + r.total.enfr + '/' + G.META_ENFR + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
-      + boton('Descargar', 'desc:' + s.id, 'sm') + boton('Descartar', 'descartar:' + s.id, 'sm danger')));
-  });
-  const ev = A.st.eventos.slice(-12).reverse();
-  if (ev.length) h.push(tarjeta('Mapa: lo último', ev.map(e => '<div class="meta">' + new Date(e.t).toLocaleDateString('es-DO') + ' · ' + esc(e.txt) + '</div>').join('')));
-  return h.join('');
-}
 function vAjustes() {
-  const a = A.aj, h = ['<h1>Ajustes</h1>', boton('Volver', 'ver:inicio')];
+  const a = A.aj, h = [tabs('ajustes'), '<h1>Ajustes</h1>'];
+  h.push(tarjeta('Sonido y frases', '<div class="meta">Volúmenes, retraso de audífonos y tus grabaciones de entrada y anuncio.</div>' + boton('Abrir sonido y frases', 'ver:sonido', 'sm')));
+  h.push(tarjeta('Frases de los hitos', '<div class="meta">Solo texto. Sale en la pantalla final al cruzar el hito.</div>' + G.HITOS.map(n => '<label class="lbl">' + n + (camino().total >= n ? ' ✓' : '') + '<input type="text" maxlength="200" data-fh="' + n + '" value="' + esc(A.fh[n] || '') + '" placeholder="Escribe tu frase…"></label>').join('')));
+  h.push(tarjeta('Sesiones del PC', '<div class="meta">' + (A.pc ? 'Importado: ' + A.pc.sesiones.length + ' sesiones · ' + A.pc.sesiones.reduce((x, s) => x + (s.enfr || 0), 0) + ' enfriamientos. Solo cuentan para los 1000 y los gráficos.' : 'Importa gdb-resumen-pc.json. Solo cuenta para los 1000 y los gráficos; no toca el mapa ni el calendario.') + '</div><label class="btn sm">' + (A.pc ? 'Reemplazar el resumen' : 'Importar el resumen del PC') + '<input type="file" accept=".json,application/json" data-imp="1" hidden></label>'));
   h.push(tarjeta('Barra de respiración (sin sonido)', '<div class="grid2"><label class="lbl">Inhala (s)<input type="number" min="1" max="15" step="0.1" data-aj="pacer.inh" value="' + a.pacer.inh + '"></label><label class="lbl">Exhala (s)<input type="number" min="1" max="20" step="0.1" data-aj="pacer.exh" value="' + a.pacer.exh + '"></label></div>'
     + '<div class="meta">El enfriamiento dura 10 ciclos (' + G.mmss(10 * (a.pacer.inh + a.pacer.exh)) + ') o hasta que toques «Se fue».</div>'));
   h.push(tarjeta('Pantalla', '<div class="chips"><button class="chip' + (a.verDatos ? ' on' : '') + '" data-act="verDatos">Ver ritmo y tiempo durante la sesión</button></div><div class="meta">Los enfriamientos (n/10) se ven siempre. El retraso de audífonos está en la prueba de sonido.</div>'));
@@ -1465,6 +1521,172 @@ function vAjustes() {
     + '<div class="meta">' + A.ses.length + ' sesiones en este teléfono.</div>' + boton('Borrar todo de este teléfono', 'borrarTodo', 'sm danger')));
   h.push('<div class="meta">GDB talón ' + G.VERSION + ' · ' + esc(equipo) + '</div>');
   return h.join('');
+}
+
+/* =====================================================================
+   v0.3: pestañas, mapa, gráficos, camino a los 1000 e hitos
+   ===================================================================== */
+function tabs(act) {
+  const t = (k, n) => '<button class="tab' + (act === k ? ' on' : '') + '" data-act="ver:' + k + '">' + n + '</button>';
+  return '<nav class="tabs">' + t('inicio', 'Inicio') + t('mapa', 'Mapa') + t('historial', 'Historial') + t('ajustes', 'Ajustes') + '</nav>';
+}
+const fechaCorta = t => new Date(t).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
+const mesAnio = t => new Date(t).toLocaleDateString('es-DO', { month: 'short', year: 'numeric' });
+function camino() { return G.camino(A.ses, A.pc, Date.now()); }
+/* barra con los hitos */
+function barraHitos(C) {
+  const pct = n => Math.min(100, n / 10);
+  let g = '<div class="trk"><div class="fil" style="width:' + pct(C.total) + '%"></div>';
+  G.HITOS.forEach(h => { const et = [100, 500, 1000].indexOf(h) >= 0; g += '<div class="mk' + (C.total >= h ? ' ok' : '') + '" style="left:' + Math.min(99.5, pct(h)) + '%">' + (et ? '<span>' + h + '</span>' : '') + '</div>'; });
+  return g + '</div>';
+}
+function tarjetaCamino(C, corta) {
+  let t = '<div class="fila2"><b>Camino a los 1000</b><span class="numG">' + C.total + '</span></div>' + barraHitos(C);
+  t += '<div class="meta">' + (C.siguiente ? 'Próximo hito: ' + C.siguiente + ' · faltan ' + C.faltan : '¡Llegaste a los 1000!') + '</div>';
+  t += '<div class="meta">Velocidad vigente: ' + (C.vigente != null ? C.vigente + '/min' + (C.vigenteOrigen === 'dedo' ? ' (dedo)' : '') : '—') + (C.esperadaSig ? ' · esperada en el ' + C.siguiente + ': ' + C.esperadaSig : '') + '</div>';
+  t += '<div class="meta">' + (C.llegada ? 'A tu ritmo de 4 semanas (' + f1(C.porSemana) + '/semana): llegas hacia ' + mesAnio(C.llegada) : C.total >= 1000 ? '' : 'Sin enfriamientos en las últimas 4 semanas: no hay estimación.') + '</div>';
+  if (!corta && !A.pc) t += '<div class="meta warn">Faltan las sesiones del PC: Ajustes → Importar el resumen del PC.</div>';
+  return '<div class="card">' + t + '</div>';
+}
+/* gráfico de líneas por sesión */
+function ejes(lo, hi, W, H, L, R, T, B) {
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = T + (H - T - B) * (1 - k / 4); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#232730"/><text x="' + (L - 5) + '" y="' + (y + 4) + '" fill="#7d838e" font-size="11" text-anchor="end">' + Math.round(v) + '</text>'; }
+  return g;
+}
+function grafico(titulo, xs, series, opt) {
+  opt = opt || {};
+  const W = 360, H = 190, L = 34, R = 8, T = 12, B = 24, n = xs.length;
+  const vals = series.flatMap(s => s.v.filter(v => v != null));
+  if (!n || !vals.length) return tarjeta(esc(titulo), '<div class="meta">Sin datos todavía.</div>');
+  let lo = opt.min != null ? opt.min : Math.min.apply(null, vals), hi = Math.max.apply(null, vals.concat(opt.max != null ? [opt.max] : []));
+  if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
+  const X = i => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1)), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let g = ejes(lo, hi, W, H, L, R, T, B);
+  const paso = Math.max(1, Math.ceil(n / 5));
+  xs.forEach((x, i) => { if (i % paso === 0 || i === n - 1) g += '<text x="' + X(i) + '" y="' + (H - 7) + '" fill="#7d838e" font-size="10" text-anchor="' + (n > 1 && i === n - 1 ? 'end' : n > 1 && i === 0 ? 'start' : 'middle') + '">' + esc(x) + '</text>'; });
+  series.forEach(s => {
+    let d = '', pen = false;
+    s.v.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
+    g += '<path d="' + d + '" fill="none" stroke="' + s.c + '" stroke-width="2"' + (s.dash ? ' stroke-dasharray="5 4"' : '') + '/>';
+    if (!s.dash) s.v.forEach((v, i) => { if (v != null) g += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3" fill="' + s.c + '"/>'; });
+  });
+  return '<div class="card"><b>' + esc(titulo) + '</b><div class="meta">' + series.map(s => '<span style="color:' + s.c + '">● ' + esc(s.n) + '</span>').join(' &nbsp; ') + (opt.nota ? ' · ' + esc(opt.nota) : '') + '</div><svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>';
+}
+/* enfriamientos acumulados (x, 0–1000) contra velocidad sostenida (y, 0–100), con la línea esperada */
+function graficoCamino(C) {
+  const W = 360, H = 210, L = 34, R = 10, T = 14, B = 30;
+  const X = n => L + (W - L - R) * Math.min(1000, n) / 1000, Y = v => T + (H - T - B) * (1 - Math.min(100, v) / 100);
+  let g = ejes(0, 100, W, H, L, R, T, B);
+  [0, 250, 500, 750, 1000].forEach(n => { g += '<text x="' + X(n) + '" y="' + (H - 14) + '" fill="#7d838e" font-size="10" text-anchor="' + (n === 1000 ? 'end' : 'middle') + '">' + n + '</text>'; });
+  g += '<text x="' + (W / 2) + '" y="' + (H - 2) + '" fill="#7d838e" font-size="10" text-anchor="middle">enfriamientos acumulados</text>';
+  const i0 = C.inicioTalon || { n: C.total, v: C.vigente || G.MIN };
+  const esp = [[i0.n, i0.v]].concat(Object.keys(G.ESPERADA).map(Number).filter(h => h > i0.n).map(h => [h, G.ESPERADA[h]]));
+  g += '<path d="' + esp.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('') + '" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5 4"/>';
+  esp.slice(1).forEach(p => { g += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2" fill="#6b7280"/>'; });
+  g += '<rect x="' + (X(1000) - 6) + '" y="' + (Y(100) - 6) + '" width="12" height="12" fill="none" stroke="#e8e8e8"/>';
+  ['dedo', 'talon'].forEach(o => {
+    const P = C.puntos.filter(p => p.origen === o); if (!P.length) return;
+    const c = o === 'dedo' ? '#8b919c' : '#e8e8e8';
+    g += '<path d="' + P.map((p, i) => (i ? 'L' : 'M') + X(p.n).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join('') + '" fill="none" stroke="' + c + '" stroke-width="1.5"/>';
+    P.forEach(p => { g += o === 'dedo' ? '<circle cx="' + X(p.n).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3" fill="none" stroke="' + c + '"/>' : '<circle cx="' + X(p.n).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3.2" fill="' + c + '"/>'; });
+  });
+  if (C.vigente != null) g += '<text x="' + Math.min(W - 120, X(C.total) + 10) + '" y="' + (Y(C.vigente) + 16) + '" fill="#cfd3da" font-size="10">estás aquí: ' + C.total + ' · ' + C.vigente + '/min</text>';
+  return '<div class="card"><b>Camino: enfriamientos y velocidad</b><div class="meta"><span style="color:#8b919c">○ dedo</span> &nbsp; <span style="color:#e8e8e8">● talón</span> &nbsp; <span style="color:#6b7280">- - esperada</span> · meta ' + G.META_VEL + ' × 15 min</div><svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>';
+}
+function tablaHitos(C) {
+  let t = '<table class="t"><tr><th>Hito</th><th>Fecha</th><th>Real</th><th>Esperada</th></tr>';
+  G.HITOS.forEach(h => {
+    const x = C.hitos.find(z => z.n === h);
+    if (x) t += '<tr><td><b>' + h + '</b></td><td>' + fechaCorta(x.t) + '</td><td>' + (x.vel != null ? x.vel + (x.origen === 'dedo' ? ' dedo' : '') : '—') + '</td><td>' + (x.esperada || '—') + '</td></tr>';
+    else if (h === C.siguiente) t += '<tr class="sig"><td>' + h + '</td><td>faltan ' + C.faltan + '</td><td>—</td><td>' + (G.ESPERADA[h] || '—') + '</td></tr>';
+    else if (h > C.total) t += '<tr class="fut"><td>' + h + '</td><td></td><td></td><td>' + (G.ESPERADA[h] || '—') + '</td></tr>';
+  });
+  return tarjeta('Hitos', t + '</table><div class="meta">Real = la velocidad sostenida 10 min sin tipo 2 vigente al cruzar el hito.</div>');
+}
+function vMapa() {
+  const st = A.st, h = [tabs('mapa')];
+  h.push(tarjeta('Eras', '<div class="chips">' + [1, 2, 3].map(x => '<span class="chip st ' + (st.fin || x < st.h ? 'hecho' : x === st.h ? 'actual' : 'bloq') + '">' + G.HERR[x] + '</span>').join('') + '</div>'));
+  if (!st.fin) {
+    const cols = G.EST, ie = cols.indexOf(st.est), cab = { prueba: 'Pr', velocidad: 'Vel', eval: 'Ev', W1: 'W1', W2: 'W2', W3: 'W3', R: 'R' };
+    let t = '<table class="t mapa"><tr><th></th>' + cols.map(c => '<th>' + cab[c] + '</th>').join('') + '</tr>';
+    for (let r = 0; r < G.RUTA_NOM.length; r++) {
+      t += '<tr><td class="n">' + G.RUTA_NOM[r] + '</td>';
+      cols.forEach((c, j) => {
+        let cls = 'bloq', txt = '·';
+        if (r < st.ruta || st.est === 'VOL') { cls = 'hecho'; txt = '✓'; }
+        else if (r === st.ruta) { if (j < ie) { cls = 'hecho'; txt = '✓'; } else if (j === ie) { cls = 'actual'; txt = c === 'eval' ? G.ordenEval(r)[st.evalIdx] : '●'; } }
+        t += '<td class="' + cls + '">' + txt + '</td>';
+      });
+      t += '</tr>';
+    }
+    t += '<tr><td class="n">Volumen</td><td colspan="7" class="' + (st.est === 'VOL' ? 'actual' : 'bloq') + '">' + (st.est === 'VOL' ? '● ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos' : '·') + '</td></tr></table>';
+    h.push(tarjeta(esc(G.HERR[st.h]) + ' · rutas y estaciones', t + '<div class="meta">Pr prueba inicial · Vel velocidad E4 · Ev evaluación E5, E3, E2, E1 · W1 9/1 · W2 5/1 · W3 3/1 · R random</div><div class="meta">Hoy: ' + esc(G.nombreEst(st)) + ' · ruta ' + G.RUTA_NOM[st.ruta] + '</div>'));
+  }
+  const vel = st.est === 'velocidad' ? st.vel.arranque : (st.max.E4 || null);
+  if (vel != null || st.est === 'prueba') {
+    const p = Math.round(Math.min(100, (vel || 0)) / G.META_VEL * 100);
+    let t = '<div class="trk"><div class="fil" style="width:' + p + '%"></div>' + [20, 40, 60, 80].map(v => '<div class="mk" style="left:' + v + '%"><span>' + v + '</span></div>').join('') + '<div class="mk" style="left:99.5%"><span>100</span></div></div>';
+    t += '<div class="meta">' + (st.est === 'prueba' ? 'Primero la prueba inicial.' : st.est === 'velocidad' ? 'Arranque ' + st.vel.arranque + ' · sube +5 cada 10 min limpios. En ' + G.META_VEL + ' deja de subir y cuenta 15 min limpios.' : 'Meta lograda: E4 = ' + st.max.E4 + '.') + '</div>';
+    if (st.est === 'velocidad') t += '<div class="meta">Fallos seguidos al arranque: ' + st.vel.sinSubir + ' de ' + G.FALLOS + ' (al tercero baja 5). «Mantienes» no es fallo.</div>';
+    h.push(tarjeta('Velocidad E4 → ' + G.META_VEL + ' × 15 min', t));
+  }
+  h.push(tarjeta('Tus máximos', '<table class="t"><tr>' + G.ENTRADAS.map(e => '<th>' + e + '</th>').join('') + '</tr><tr>' + G.ENTRADAS.map(e => '<td>' + (st.max[e] || (e === 'E4' && st.est === 'velocidad' ? st.vel.arranque + '*' : '—')) + '</td>').join('') + '</tr></table>' + (st.est === 'velocidad' ? '<div class="meta">* E4: arranque actual de la estación de velocidad.</div>' : '')));
+  const ev = st.eventos.slice(-10).reverse();
+  if (ev.length) h.push(tarjeta('Mapa: lo último', ev.map(e => '<div class="meta">' + fechaCorta(e.t) + ' · ' + esc(e.txt) + '</div>').join('')));
+  return h.join('');
+}
+function vHistorial() {
+  const C = camino(), h = [tabs('historial')];
+  h.push(tarjetaCamino(C, false));
+  h.push(graficoCamino(C));
+  h.push(tablaHitos(C));
+  const S = A.ses.slice().sort((a, b) => a.inicio < b.inicio ? -1 : 1), d = s => fechaCorta(Date.parse(s.inicio));
+  const V = S.filter(s => s.tipo === 'oficial' && s.cfg && (s.cfg.modo === 'velocidad' || s.cfg.modo === 'prueba'));
+  h.push(grafico('Velocidad E4', V.map(d), [{ n: 'Arranque', c: '#6b7280', dash: true, v: V.map(s => s.cfg.modo === 'velocidad' ? s.res.med && s.res.med.arranque : null) }, { n: 'Sostenida 10 min', c: '#e8e8e8', v: V.map(s => s.res.med ? (s.cfg.modo === 'prueba' ? s.res.med.techo : s.res.med.best) : null) }], { min: 0 }));
+  h.push(grafico('Enfriamientos por sesión', S.map(d), [{ n: 'Enfriamientos', c: '#e8e8e8', v: S.map(s => s.res.total.enfr) }, { n: 'Meta', c: '#6b7280', dash: true, v: S.map(() => G.META_ENFR) }], { min: 0 }));
+  h.push(grafico('Tipos 2 y minutos de enfriamiento', S.map(d), [{ n: 'Tipos 2', c: '#e8a87c', v: S.map(s => s.res.total.n2) }, { n: 'Min de enfriamiento', c: '#7fb6d9', v: S.map(s => Math.round(s.res.total.enfrS / 6) / 10) }], { min: 0 }));
+  const ES = S.map(s => { const E = (s.res.enfrs || []).filter(e => e.s != null); const cs = E.map(e => e.ciclo).filter(x => x != null), vs = E.map(e => e.vuelta).filter(x => x != null); return { c: cs.length ? Math.round(cs.reduce((a, b) => a + b, 0) / cs.length * 10) / 10 : null, v: vs.length ? Math.round(vs.reduce((a, b) => a + b, 0) / vs.length) : null }; });
+  h.push(grafico('Ciclo en que marcas «Se fue» (promedio)', S.map(d), [{ n: 'Ciclo medio', c: '#e8e8e8', v: ES.map(e => e.c) }, { n: 'Completo', c: '#6b7280', dash: true, v: S.map(() => G.CICLOS) }], { min: 0 }));
+  h.push(grafico('Tiempo hasta el siguiente tipo 2 (promedio, s)', S.map(d), [{ n: 'Segundos', c: '#e8e8e8', v: ES.map(e => e.v) }], { min: 0, nota: 'si sube, el enfriamiento te dura más' }));
+  h.push(grafico('Pulsos y Combustible por sesión', S.map(d), [{ n: 'Pulsos', c: '#b9a0d9', v: S.map(s => s.res.total.pulsos) }, { n: 'Combustible', c: '#e8e8e8', v: S.map(s => s.res.comb) }], { min: 0 }));
+  h.push('<h2>Sesiones</h2>');
+  if (A.dir.h) h.push(boton('Releer la carpeta de sesiones', 'dirLeer', 'sm'));
+  const L = S.slice().reverse();
+  if (!L.length) h.push('<div class="meta">Todavía no hay sesiones.</div>');
+  L.forEach(s => {
+    const r = s.res;
+    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + (s.version ? ' <span class="ver">' + esc(s.version) + '</span>' : ''),
+      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + r.total.enfr + '/' + G.META_ENFR + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
+      + boton('Descargar', 'desc:' + s.id, 'sm') + boton('Descartar', 'descartar:' + s.id, 'sm danger')));
+  });
+  return h.join('');
+}
+/* hitos: tarjeta grande con la frase (solo texto) */
+function tarjetaHito(x) {
+  const fr = (A.fh[x.n] || '').trim();
+  return '<div class="card hito"><div class="meta">Hito alcanzado · ' + fechaCorta(x.t) + '</div><div class="numH">' + x.n + '</div>'
+    + (fr ? '<div class="frH">' + esc(fr) + '</div>' : '<div class="meta warn">Sin frase para este hito: escríbela en Ajustes → Frases de los hitos.</div>')
+    + '<div class="meta">Velocidad vigente: ' + (x.vel != null ? x.vel + '/min' + (x.origen === 'dedo' ? ' (dedo)' : '') : '—') + (x.esperada ? ' · esperada: ' + x.esperada : '') + '</div></div>';
+}
+function pendientes() { const C = camino(); return C.hitos.filter(x => !A.hv.has(x.n)); }
+function vHitos() {
+  const P = pendientes(), h = ['<h1>Hitos</h1>'];
+  P.forEach(x => h.push(tarjetaHito(x)));
+  const sinFrase = P.some(x => !(A.fh[x.n] || '').trim());
+  h.push(boton('Seguir', 'hitosVistos', 'acc'));
+  if (sinFrase) h.push(boton('Escribir las frases', 'ver:ajustes') + '<div class="meta">Los hitos sin frase se te vuelven a mostrar al abrir la app cuando la escribas.</div>');
+  return h.join('');
+}
+async function marcarVistos(lista) {
+  lista.forEach(x => { if ((A.fh[x.n] || '').trim()) A.hv.add(x.n); });
+  try { await DB.put('kv', Array.from(A.hv), 'hitosVistos'); } catch (e) { }
+}
+/* hitos que cruza la sesión que está por guardarse */
+function hitosDeSesion() {
+  const s = SES.s; if (!s || !s.res) return [];
+  const id = s.id, falsa = { app: 'GDBT', v: 1, id: id, tipo: s.tipo, inicio: new Date(s.inicioEpoch).toISOString(), cfg: s.cfg, res: s.res.res };
+  return G.camino(A.ses.filter(x => x.id !== id).concat([falsa]), A.pc, Date.now()).hitos.filter(x => x.id === id);
 }
 
 /* ---------------------------- acciones ---------------------------- */
@@ -1499,11 +1721,14 @@ document.addEventListener('click', async ev => {
     case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
     case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
     case 'irInicio': A.vista = 'inicio'; render(); break;
+    case 'hitosVistos': await marcarVistos(pendientes()); A.vista = 'inicio'; render(); break;
   }
 });
+async function guardarFh() { try { await DB.put('kv', A.fh, 'frasesHitos'); } catch (e) { } }
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.dataset.vol) { A.aj.vol[t.dataset.vol] = +t.value; const s = $('v_' + t.dataset.vol); if (s) s.textContent = t.value; AU.vol(); guardarAj(); }
+  if (t.dataset.fh) { A.fh[t.dataset.fh] = t.value; clearTimeout(guardarFh.tm); guardarFh.tm = setTimeout(guardarFh, 400); }
   if (t.dataset.ajr) { A.aj[t.dataset.ajr] = +t.value; if (t.dataset.ajr === 'retraso') { const s = $('v_ret'); if (s) s.textContent = t.value + ' ms'; } guardarAj(); }
 });
 document.addEventListener('change', async ev => {
@@ -1514,14 +1739,16 @@ document.addEventListener('change', async ev => {
     await DB.put('audio', r, t.dataset.audio); A.audios[t.dataset.audio] = r; AU.iniciar(); await AU.cargarAudios(); render();
   }
   if (t.dataset.imp && t.files.length) {
-    let n = 0;
-    for (const f of t.files) { try { const o = JSON.parse(await f.text()); const L = o && o.tipo === 'respaldo' ? o.sesiones : [o]; for (const s of L) if (G.esV4(s) && !A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { } }
-    recalcular(); aviso(n + ' sesión(es) importadas.'); render();
+    let n = 0, pcImp = false;
+    for (const f of t.files) { try { const o = JSON.parse(await f.text());
+      if (o && o.app === 'GDBT' && o.tipo === 'resumen-pc' && Array.isArray(o.sesiones)) { A.pc = o; await DB.put('kv', o, 'pc'); pcImp = true; continue; }
+      const L = o && o.tipo === 'respaldo' ? o.sesiones : [o]; for (const s of L) if (G.esV4(s) && !A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { } }
+    recalcular(); aviso((pcImp ? 'Resumen del PC importado: ' + A.pc.sesiones.length + ' sesiones, ' + A.pc.sesiones.reduce((x, s) => x + (s.enfr || 0), 0) + ' enfriamientos.' : '') + (n || !pcImp ? (pcImp ? ' ' : '') + n + ' sesión(es) importadas.' : ''), 5000); render();
   }
 });
 
 function vSonido() {
-  const h = ['<h1>Sonido y frases</h1>', boton('Volver', 'ver:inicio')];
+  const h = [tabs('ajustes'), '<h1>Sonido y frases</h1>', boton('Volver a Ajustes', 'ver:ajustes')];
   h.push(mezclador());
   h.push(tarjeta('Tus grabaciones', '<div class="meta">Se guardan solo en este teléfono. El número de enfriamientos lo dice la voz del teléfono después de tu anuncio (si no hay voz en español, suenan pitidos). La respiración no tiene sonido: solo la barra.</div>'
     + Object.keys(FRASES).map(k => filaAudio(k, FRASES[k], null)).join('')));
@@ -1560,10 +1787,13 @@ function probarSonido(k) {
     A.lect.h = (await DB.get('kv', 'lect')) || null; A.lect.datos = (await DB.get('kv', 'lecturas')) || null;
     A.dir.h = (await DB.get('kv', 'dirSes')) || null;
     A.desc = new Set((await DB.get('kv', 'descartadas')) || []);
+    A.pc = (await DB.get('kv', 'pc')) || null; A.fh = (await DB.get('kv', 'frasesHitos')) || {}; A.hv = new Set((await DB.get('kv', 'hitosVistos')) || []);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
   } catch (e) { aviso('No se pudo abrir el almacenamiento: ' + e.message, 8000); }
-  recalcular(); render();
+  recalcular();
+  if (!A.activa && pendientes().some(x => (A.fh[x.n] || '').trim())) A.vista = 'hitos';   // hitos cruzados que aún no viste (con frase escrita)
+  render();
   if (A.dir.h && await DIR.permiso(false)) { await DIR.leer(); render(); }
   if (A.lect.h) { const n = await LECT.leer(false); if (n != null) render(); }
 })();
