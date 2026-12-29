@@ -102,6 +102,10 @@ table.mapa td.bloq{color:#3e434d}table.mapa td.hecho{color:#cfd3da}table.mapa td
 .card.hito{border-color:#e8e8e8;text-align:center}.numH{font-size:48px;font-weight:700;line-height:1.2}.frH{font-size:19px;margin:8px 0}
 .lbl input[type=text]{width:100%;font:inherit;background:#0f1216;color:var(--txt);border:1px solid var(--borde);border-radius:8px;padding:8px;margin-top:4px}
 h2{font-size:18px;margin:18px 0 6px}
+details.plegable{margin-top:8px}details.plegable>summary{cursor:pointer;color:#cfd3da;font-size:15px;padding:10px 12px;background:#171a20;border:1px solid #242832;border-radius:12px;list-style:none}
+details.plegable>summary::-webkit-details-marker{display:none}details.plegable>summary::before{content:'▸ ';color:#8b919c}details.plegable[open]>summary::before{content:'▾ '}
+#ses #sBloque{position:absolute;top:44px;left:0;right:56px;text-align:center;color:#cfd3da}
+.bqT{font-size:14px;color:#9aa0aa}.bqT b{color:#f2f2f2}.bqN{font-size:30px;font-weight:700;color:#f2f2f2;line-height:1.1}.bqS{font-size:12px;color:#7d838e}.bqF{font-size:16px;color:#e8e8e8;margin-top:4px}
 
 </style>
 </head>
@@ -119,7 +123,7 @@ h2{font-size:18px;margin:18px 0 6px}
    ===================================================================== */
 'use strict';
 const G = {};
-G.VERSION = 't0.3.1';
+G.VERSION = 't0.6.0';
 G.DIA = 86400000;
 G.MIN = 10; G.TOPE = 120; G.PASO = 5;
 G.T2_MAX = Infinity;      // talón v0.2: sin tope de tipos 2 (la meta es ≥ 10 enfriamientos)
@@ -130,14 +134,15 @@ G.PRUEBA_N = 10;          // pulsos de prueba después del enfriamiento
 G.PAUSA_MAX_S = 300;      // una pausa de más de 5 min termina la sesión
 G.REC_S = 300;            // después de un tipo 2: 5 min limpios → vuelve a subir 5
 G.RAMPA_S = 300;          // prueba inicial y evaluación: 5 min limpios por escalón
-G.VEL_S = 600;            // velocidad E4: 10 min limpios → +5
+G.VEL_S = 300;            // talón v0.6: velocidad E4: 5 min limpios → +5 (antes 10)
 G.TOL_PAUSA_S = 10;       // v2.5 Tolerancia: más de 10 s sin un toque = pausa
 G.TOL_VENT_S = 10;        // v2.5 Tolerancia: velocidad en los últimos 10 s
 G.VENT_VEL = 1800;        // velocidad: cuentan los primeros 30 min de reloj
 G.TOPE_MED = 3600;        // prueba inicial y evaluación: tope de 60 min
 G.TOPE_PAT = 3600;        // W y Random: completar el objetivo antes de 60 min
 G.OBJ_PAT_S = 1800;       // objetivo de W y Random: los pulsos de 30 min
-G.META_VEL = 100; G.META_S = 900;   // talón v0.3: meta de la estación de velocidad = 100/min sostenido 15 min limpios
+G.META_VEL = 100; G.META_S = 900;   // talón v0.6: la estación de velocidad se cierra con 100/min sostenido 15 min limpios
+G.META_FINAL = 120;                 // talón v0.6: meta final aparte del mapa: 120/min 15 min seguidos, en cualquier sesión
 G.FALLOS = 3;             // velocidad: 3 sin subir cierran la estación · W/Random: 3 fallos bajan las velocidades 5
 G.VOL_INI = 2500; G.VOL_PASO = 500;
 G.volTope = h => h === 3 ? 10000 : 5000;
@@ -176,7 +181,7 @@ G.hoyToca = (sesiones, ahora) => {
   if (G.esX(u)) pos = 4;
   else { let c = 0; for (const s of L) { if (s.tipo === 'oficial') c++; else break; } pos = c === 1 ? 0 : 2; }
   const sigX = 'reflejo';   // talón v0.1: sin Tolerancia (se definirá cómo marcar los tipos sin tocar el tobillo)
-  const sig = pos === 2 ? sigX : 'oficial', gap = pos === 4 ? 3 : 2;
+  const sig = pos === 2 ? sigX : 'oficial', gap = 2;   // talón v0.6: un día de descanso entre todas las sesiones
   const kd = k => Date.parse(k + 'T12:00:00'), dU = G.diaKey(Date.parse(u.inicio));
   const dias = Math.round((kd(G.diaKey(ahora || Date.now())) - kd(dU)) / 864e5);
   const fSig = (() => { const d = new Date(Date.parse(u.inicio)); return G.diaKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + gap, 12).getTime()); })();
@@ -194,8 +199,8 @@ G.contSiguiente = (sesiones, ahora) => {
   return { ultima: C[0].inicio, siguiente: G.diaKey(sig.getTime()), sigMs: sig.getTime(), antes: G.diaKey(ahora || Date.now()) < G.diaKey(sig.getTime()) };
 };
 G.MUNDO = Object.fromEntries(G.MUNDOS.map(m => [m.k, m]));
-G.EST = ['prueba', 'velocidad', 'eval', 'W1', 'W2', 'W3', 'R'];
-G.EST_NOM = { prueba: 'Prueba inicial', velocidad: 'Velocidad E4', eval: 'Evaluación', W1: 'W1 · 9/1', W2: 'W2 · 5/1', W3: 'W3 · 3/1', R: 'Random', VOL: 'Volumen' };
+G.EST = ['prueba', 'velocidad', 'eval', 'W1', 'W2', 'W3', 'R', 'RES', 'INT', 'TEC'];
+G.EST_NOM = { prueba: 'Prueba inicial', velocidad: 'Velocidad E4', eval: 'Evaluación', W1: 'W1 · 9/1', W2: 'W2 · 5/1', W3: 'W3 · 3/1', R: 'Random', RES: 'Resistencia', INT: 'Intervalos', TEC: 'Técnica', VOL: 'Volumen' };
 G.W = { W1: 9, W2: 5, W3: 3 };          // pulsos en E1 antes de cada pulso en E4
 
 G.PRIO = { pulso: 0, limpio: 1, segmento: 2, enfrFin: 3, tope: 4, pausaMax: 5 };
@@ -283,7 +288,9 @@ G.Motor = class {
     this.ev = []; this.avisos = []; this.ritmos = [];
     this.lastOk = null; this.sost = []; this.preRes = {}; this.etapa = 0;
     this.ultimo = null; this.vel120 = false;
-    if (m === 'patron') {
+    if (m === 'bloques') {
+      this.bi = 0; this.blkRest = this.c.bloques[0].s; this.e = this.c.bloques[0].e; this.r = this.rObj = this.c.bloques[0].r;
+    } else if (m === 'patron') {
       this.off = 0; this.pi = 0;
       if (G.W[this.c.pat]) { this.sec = G.secW(this.c.pat); this.e = this.sec[0]; }
       else { this.e = null; this._segNuevo(); }
@@ -297,7 +304,7 @@ G.Motor = class {
   seg(t) { return G.r1(((t == null ? this.t : t) - this.t0) / 1000); }
   cuenta() { return this.c.req.every(k => this.vars[k]); }
   activas() { return G.VARS.filter(v => this.vars[v.k]).map(v => v.k); }
-  velDe(e) { return this.c.modo === 'patron' ? Math.max(G.MIN, (this.c.vel[e] || G.MIN) + this.off) : this.r; }
+  velDe(e) { if (this.c.modo === 'bloques') return this.c.bloques[Math.min(this.bi, this.c.bloques.length - 1)].r; return this.c.modo === 'patron' ? Math.max(G.MIN, (this.c.vel[e] || G.MIN) + this.off) : this.r; }
   velAct() { return this.velDe(this.e); }
   _marcaRitmo() { const v = this.velAct(), u = this.ritmos[this.ritmos.length - 1]; if (!u || u.r !== v || u.e !== this.e) this.ritmos.push({ t: this.seg(), r: v, e: this.e }); }
   _evento(k, x) { const o = Object.assign({ t: this.seg(), k: k, r: this.velAct(), e: this.e }, x || {}); this.ev.push(o); this.avisos.push(o); }
@@ -311,6 +318,7 @@ G.Motor = class {
   umbral() {
     const m = this.c.modo;
     if (m === 'patron') return this.off < 0 ? G.REC_S : null;
+    if (m === 'bloques') return null;
     if (this.r < this.rObj) return G.REC_S;
     if (m === 'velocidad') return this.vel120 ? null : (this.r >= G.META_VEL ? G.META_S : G.VEL_S);
     if ((m === 'prueba' || m === 'eval') && !this.cerrada) return G.RAMPA_S;
@@ -320,7 +328,7 @@ G.Motor = class {
   _adv(dt) {
     if (dt <= 0) return;
     const s = dt / 1000;
-    if (this.fase === 'run' || this.fase === 'prueba') { this.activoS += s; if (this.cuenta()) this.cuentaS += s; }
+    if (this.fase === 'run' || this.fase === 'prueba') { this.activoS += s; if (this.cuenta()) this.cuentaS += s; if (this.c.modo === 'bloques') this.blkRest -= s; }
     if (this.fase === 'run') { if (this.cuenta()) this.limpio += s; if (this.esAleatorio()) this.segRest -= s; }
     else if (this.fase === 'enfr') this.enfrS += s;
     this.t += dt;
@@ -334,6 +342,7 @@ G.Motor = class {
       if (this.esAleatorio()) C.push([this.t + Math.max(0, this.segRest) * 1000, 'segmento']);
     }
     if (this.mide && !this.cerrada && this.c.tope && this.fase !== 'fin') C.push([this.t0 + this.c.tope * 1000, 'tope']);
+    if (this.c.modo === 'bloques' && (this.fase === 'run' || this.fase === 'prueba')) C.push([this.t + Math.max(0, this.blkRest) * 1000, 'bloque']);
     if (this.fase === 'enfr') C.push([this.enfrFin, 'enfrFin']);
     if (this.fase === 'pausa') C.push([this.pausaIni + G.PAUSA_MAX_S * 1000, 'pausaMax']);
     /* v2.1.1: si dos eventos caen en el mismo instante (±5 ms), primero los pulsos y el tiempo limpio y después el cierre.
@@ -352,6 +361,7 @@ G.Motor = class {
       else if (p[1] === 'limpio') this._limpio();
       else if (p[1] === 'segmento') { this._segNuevo(); this._marcaRitmo(); this._evento('entrada'); }
       else if (p[1] === 'tope') this._tope();
+      else if (p[1] === 'bloque') this._bloque();
       else if (p[1] === 'enfrFin') this._finEnfr(null);
       else if (p[1] === 'pausaMax') this.terminar('pausa', this.t);
     }
@@ -368,6 +378,17 @@ G.Motor = class {
     if (this.c.modo === 'patron' && this.sec) { this.pi++; this.e = this.sec[this.pi % this.sec.length]; }
     this.nextBeat = this.t + 60000 / this.velAct();
     return b;
+  }
+  _bloque() {
+    this.bi++;
+    if (this.bi >= this.c.bloques.length) {
+      this.bi = this.c.bloques.length - 1;
+      if (this.mide && !this.cerrada) this._cerrar({ aprobado: this.n2 <= G.BLQ_T2, motivo: this.n2 <= G.BLQ_T2 ? 'completo' : 't2bloques' });
+      this.terminar('completo', this.t); return;
+    }
+    const B = this.c.bloques[this.bi]; this.blkRest = B.s; this.e = B.e; this.r = this.rObj = B.r;
+    this.nextBeat = Math.min(this.nextBeat, this.t + 60000 / B.r);
+    this._marcaRitmo(); this._evento(B.k === 'int' ? 'intenso' : B.k === 'base' ? 'base' : 'entrada');
   }
   _limpio() {
     const m = this.c.modo;
@@ -439,7 +460,7 @@ G.Motor = class {
     }
     const abierta = this.mide && !this.cerrada;   // talón v0.2: cerrada la medición, el tipo 2 ya no baja el ritmo
     if (m === 'patron') { if (abierta) this.off -= G.PASO; }
-    else if (m !== 'reflejo' && abierta) {
+    else if (m !== 'reflejo' && m !== 'bloques' && abierta) {
       this.r = Math.max(G.MIN, this.r - G.PASO);
       if (preEtapa) { this.rObj = this.r; this.e = this.etapa < this.c.pre.length ? this.c.pre[this.etapa] : this.c.e; }
     }
@@ -696,12 +717,37 @@ G.dfBajo = s => { const f = s.final; if (!f || f.D == null || f.F == null) retur
 G.estadoInicial = () => ({
   h: 1, mundo: 't', ruta: 0, est: 'prueba', evalIdx: 0, maxE4Prev: null, max: {}, bajaIni: 0,
   vel: { arranque: null, sinSubir: 0 }, pat: { fallos: 0, baja: 0 }, vol: { obj: G.VOL_INI, fallos: 0 },
-  hechas: [], mundosHechos: [], fin: false,
+  hechas: [], mundosHechos: [], fin: false, campos: [], bloq: { fallos: 0, baja: 0 }, intNivel: 0,
   comb: 0, oficiales: 0, libres: 0, eventos: [], hist: [],
   valv: { cong: false, motivo: '', desde: null, ultima: null }, dolorSeq: 0, dfSeq: 0, dfAlerta: false
 });
 G.ordenEval = ruta => G.RUTAS[ruta].indexOf('F') >= 0 ? ['E3', 'E2', 'E1'] : ['E5', 'E3', 'E2', 'E1'];
-G.estKey = st => st.fin ? 'fin' : ['H' + st.h, st.mundo, 'r' + st.ruta, st.est, st.est === 'eval' ? G.ordenEval(st.ruta)[st.evalIdx] : ''].join('|');
+/* talón v0.6: estaciones por bloques después de Random. 20 min de metrónomo; la E cambia por bloques (E5 → E1);
+   cada E al % de su máximo sostenido (lo que midió la Evaluación). Se aprueba completando los 20 min con 2 tipos 2 o menos. */
+G.BLQ_S = 1200; G.BLQ_T2 = 2;
+G.BLQ_P = { RES: 65, TEC: 70 };
+G.INT_BASE = { s: 180, p: 60 };
+G.INT_NIV = [{ s: 60, p: 80 }, { s: 60, p: 85 }, { s: 90, p: 85 }, { s: 120, p: 85 }, { s: 120, p: 90 }];
+G.bloquesDe = function (st) {
+  const Es = G.elegibles(G.RUTAS[st.ruta].indexOf('F') >= 0).slice().reverse(), baja = 5 * ((st.bloq && st.bloq.baja) || 0);
+  const vel = (e, p) => G.clampV(((st.max[e] || st.max.E4 || G.MIN) * Math.max(10, p - baja)) / 100);
+  const L = [];
+  if (st.est === 'INT') {
+    const N = G.INT_NIV[Math.min(G.INT_NIV.length - 1, st.intNivel || 0)];
+    let t = 0, i = 0;
+    while (t < G.BLQ_S - 1) {
+      const e = Es[i % Es.length]; i++;
+      const b = Math.min(G.INT_BASE.s, G.BLQ_S - t); L.push({ e: e, r: vel(e, G.INT_BASE.p), s: b, k: 'base', p: G.INT_BASE.p }); t += b;
+      if (t >= G.BLQ_S - 1) break;
+      const x = Math.min(N.s, G.BLQ_S - t); L.push({ e: e, r: vel(e, N.p), s: x, k: 'int', p: N.p }); t += x;
+    }
+  } else {
+    const p = G.BLQ_P[st.est] || 65, d = G.BLQ_S / Es.length;
+    Es.forEach(e => L.push({ e: e, r: vel(e, p), s: d, k: 'blk', p: p }));
+  }
+  return L;
+};
+G.estKey = st => st.fin ? 'fin' : ['H' + st.h, st.mundo, 'r' + st.ruta, st.est, st.est === 'eval' ? G.ordenEval(st.ruta)[st.evalIdx] : st.est === 'INT' ? 'n' + ((st.intNivel || 0) + 1) : ''].join('|');
 G.mundosDisp = disp => { const L = G.MUNDOS.map(m => m.k).filter(k => !disp || disp.indexOf(k) >= 0); return L.length ? L : ['t']; };
 /* la configuración de la oficial de hoy */
 G.config = function (st) {
@@ -721,6 +767,10 @@ G.config = function (st) {
       const ref = (e === 'E5' || e === 'E3') ? E4 - 20 : (e === 'E2' ? st.max.E3 - 10 : st.max.E2 - 10);
       return Object.assign(base, { modo: 'eval', e: e, r0: G.clampV(ref - b5) });
     }
+    case 'RES': case 'INT': case 'TEC': {
+      const B = G.bloquesDe(st);
+      return Object.assign(base, { modo: 'bloques', est: st.est, bloques: B, nivel: st.est === 'INT' ? (st.intNivel || 0) + 1 : null, r0: B[0].r, e: B[0].e, tope: null });
+    }
     case 'VOL': case 'W1': case 'W2': case 'W3': case 'R': {
       const sinE5 = st.est === 'VOL' || G.RUTAS[st.ruta].indexOf('F') >= 0, vel = {};
       const baja = st.est === 'VOL' ? 0 : 5 * st.pat.baja;
@@ -736,14 +786,16 @@ G.nombreEst = st => {
   if (st.fin) return 'Juego completo';
   if (st.est === 'eval') return 'Evaluación ' + G.ordenEval(st.ruta)[st.evalIdx];
   if (st.est === 'VOL') return 'Volumen · ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos';
+  if (st.est === 'INT') return 'Intervalos · nivel ' + ((st.intNivel || 0) + 1) + ' de ' + G.INT_NIV.length;
   return G.EST_NOM[st.est];
 };
 G.lugar = st => st.fin ? 'Juego completo' : G.HERR[st.h] + ' · ruta ' + G.RUTA_NOM[st.ruta];
 G.motivoFallo = function (r) {
   const M = r.med || {};
   if (r.resultado === 'fallo' && M.motivo === 't2max') return '11 tipos 2';
+  if (r.resultado === 'fallo' && M.motivo === 't2bloques') return 'más de ' + G.BLQ_T2 + ' tipos 2 (' + M.n2 + ')';
   if (r.resultado === 'fallo' && M.motivo === 'tope') return 'no completaste el objetivo en 60 min (' + M.pulsos + ' de ' + M.objetivo + ')';
-  if (r.resultado === 'fallo') return 'ningún tramo de 10 min limpios a ' + M.arranque;
+  if (r.resultado === 'fallo') return 'ningún tramo de 5 min limpios a ' + M.arranque;
   return '';
 };
 G.reconstruir = function (sesiones, disp, ahora) {
@@ -753,9 +805,32 @@ G.reconstruir = function (sesiones, disp, ahora) {
   const st = G.estadoInicial();
   if (MD.indexOf(st.mundo) < 0) st.mundo = MD[0];
   const ev = (t, txt, k) => st.eventos.push({ t: t, txt: txt, k: k || '' });
-  const nuevaRuta = () => { st.est = 'prueba'; st.evalIdx = 0; st.max = {}; st.vel = { arranque: null, sinSubir: 0 }; st.pat = { fallos: 0, baja: 0 }; st.bajaIni = 0; };
+  const nuevaRuta = () => { st.est = 'prueba'; st.evalIdx = 0; st.max = {}; st.vel = { arranque: null, sinSubir: 0 }; st.pat = { fallos: 0, baja: 0 }; st.bajaIni = 0; st.bloq = { fallos: 0, baja: 0 }; st.intNivel = 0; };
   const aEval = t => { st.est = 'eval'; st.evalIdx = 0; st.bajaIni = 0; ev(t, 'Máximo de E4: ' + st.max.E4 + '. Sigue la evaluación: ' + G.ordenEval(st.ruta).join(', ') + '.', 'estacion'); };
+  const subeArranque = s => {   // v0.4: lo que aguantaste 10 min seguidos (oficial o Reflejo) levanta el arranque de la oficial
+    if (!s || st.fin || st.est !== 'velocidad' || st.valv.cong || st.vel.arranque == null) return;
+    const v = G.s5(s); if (v == null) return;   // v0.6: lo que aguantaste 5 min seguidos (solo sube; bajar queda para los 3 fallos)
+    const a = Math.min(G.META_VEL, G.clampV(v));
+    if (a > st.vel.arranque) { st.vel.arranque = a; st.vel.sinSubir = 0; ev(Date.parse(s.inicio), 'Aguantaste ' + v + '/min 5 min seguidos sin tipo 2 (' + (s.tipo === 'oficial' ? 'oficial' : 'Reflejo') + '): la oficial arranca en ' + a + '.', 'sube'); }
+  };
+  /* v0.5: campamentos del sendero. Cuando una oficial mueve la posición, el campamento anterior queda hecho con su fecha y su marca */
+  const pos = () => ({ h: st.h, ruta: st.ruta, est: st.est, evalIdx: st.evalIdx });
+  const anotaCampo = (s, p0) => {
+    if (!s || !p0 || s.tipo !== 'oficial') return;
+    const p1 = pos(); if (p1.h === p0.h && p1.ruta === p0.ruta && p1.est === p0.est && p1.evalIdx === p0.evalIdx) return;
+    const M = (s.res && s.res.med) || {}, t = Date.parse(s.inicio);
+    let marca = '', sub = null;
+    if (p0.est === 'prueba') marca = 'techo ' + (M.techo != null ? M.techo : '—');
+    else if (p0.est === 'velocidad') marca = 'E4 ' + (st.max.E4 || M.best || '—') + ' × 15 min';
+    else if (p0.est === 'eval') { sub = G.ordenEval(p0.ruta)[p0.evalIdx]; marca = sub + ' ' + (st.max[sub] != null ? st.max[sub] : (M.max != null ? M.max : '—')); }
+    else if (p0.est === 'VOL') marca = 'volumen';
+    else marca = 'aprobado';
+    st.campos.push({ h: p0.h, ruta: p0.ruta, est: p0.est, evalIdx: p0.evalIdx, sub: sub, t: t, marca: marca });
+  };
+  let previa = null, posAntes = null;
   for (const s of S) {
+    anotaCampo(previa, posAntes);
+    subeArranque(previa); previa = s; posAntes = pos();
     if (s.tipo === 'contenido') continue;   // v2.2: no mueve el mapa ni la válvula (su dolor sí entra al semáforo)
     const t = Date.parse(s.inicio), r = s.res;
     st.comb += r.comb || 0;
@@ -793,7 +868,7 @@ G.reconstruir = function (sesiones, disp, ahora) {
     // ---- estaciones ----
     if (st.est === 'prueba') {
       st.vel = { arranque: Math.min(G.META_VEL, G.clampV(M.techo)), sinSubir: 0 }; st.bajaIni = 0;
-      ev(t, 'Prueba inicial: techo de E4 en ' + G.clampV(M.techo) + (M.sinLimpio ? ' (sin 5 min limpios en E4)' : '') + '. Sigue: velocidad E4 (meta ' + G.META_VEL + ' × 15 min).', 'medido');
+      ev(t, 'Prueba inicial: techo de E4 en ' + G.clampV(M.techo) + (M.sinLimpio ? ' (sin 5 min limpios en E4)' : '') + '. Sigue: velocidad E4 (cierra con ' + G.META_VEL + ' × 15 min).', 'medido');
       st.est = 'velocidad';
     } else if (st.est === 'velocidad') {
       /* v0.3: la estación solo se cierra con la meta (100/min, 15 min limpios). 3 fallos seguidos bajan el arranque 5; «mantienes» no es fallo */
@@ -831,12 +906,32 @@ G.reconstruir = function (sesiones, disp, ahora) {
           st.vol = { obj: G.VOL_INI, fallos: 0 };
         } else { st.vol.obj += G.VOL_PASO; ev(t, 'Volumen aprobado. Sigue: ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos.', 'aprobado'); }
       } else ev(t, 'Volumen: no pasa (' + G.motivoFallo(r) + '). Se repite.', 'fallo');
+    } else if (st.est === 'RES' || st.est === 'INT' || st.est === 'TEC') {
+      if (r.resultado === 'aprobado') {
+        st.bloq = { fallos: 0, baja: 0 };
+        if (st.est === 'RES') { st.est = 'INT'; st.intNivel = 0; ev(t, 'Resistencia aprobada. Sigue Intervalos, nivel 1.', 'aprobado'); }
+        else if (st.est === 'INT') {
+          st.intNivel++;
+          if (st.intNivel >= G.INT_NIV.length) { st.est = 'TEC'; ev(t, 'Intervalos: los ' + G.INT_NIV.length + ' niveles aprobados. Sigue Técnica.', 'aprobado'); }
+          else ev(t, 'Intervalos: nivel ' + st.intNivel + ' aprobado. Sigue el nivel ' + (st.intNivel + 1) + '.', 'aprobado');
+        } else {
+          ev(t, 'Técnica aprobada.', 'aprobado');
+          st.hechas.push({ h: st.h, mundo: st.mundo, ruta: st.ruta, max: Object.assign({}, st.max) });
+          if (st.ruta < G.RUTAS.length - 1) { st.maxE4Prev = st.max.E4; st.ruta++; nuevaRuta(); ev(t, 'Ruta completa. Sigue la ruta ' + G.RUTA_NOM[st.ruta] + ': prueba inicial.', 'ruta'); }
+          else { st.est = 'VOL'; st.vol = { obj: G.VOL_INI, fallos: 0 }; ev(t, 'Las rutas del mundo están completas. Sigue el volumen: ' + G.VOL_INI.toLocaleString('es-DO') + ' pulsos.', 'ruta'); }
+        }
+      } else {
+        st.bloq.fallos++;
+        if (st.bloq.fallos >= G.FALLOS) { st.bloq.baja++; st.bloq.fallos = 0; ev(t, G.nombreEst(st) + ': tercer fallo seguido. Los % bajan 5.', 'baja'); }
+        else ev(t, G.nombreEst(st) + ': no pasa (' + G.motivoFallo(r) + ') · fallo ' + st.bloq.fallos + ' de ' + G.FALLOS + '.', 'fallo');
+      }
     } else {   // W1, W2, W3, R
       if (r.resultado === 'aprobado') {
         const L = ['W1', 'W2', 'W3', 'R'], i = L.indexOf(st.est);
         ev(t, G.EST_NOM[st.est] + ' aprobada.', 'aprobado');
         st.pat = { fallos: 0, baja: 0 };
         if (i < 3) st.est = L[i + 1];
+        else if (G.v6) { st.est = 'RES'; st.bloq = { fallos: 0, baja: 0 }; ev(t, 'Sigue Resistencia: 20 min al ' + G.BLQ_P.RES + ' % de cada E.', 'estacion'); }
         else {
           st.hechas.push({ h: st.h, mundo: st.mundo, ruta: st.ruta, max: Object.assign({}, st.max) });
           if (st.ruta < G.RUTAS.length - 1) { st.maxE4Prev = st.max.E4; st.ruta++; nuevaRuta(); ev(t, 'Ruta completa. Sigue la ruta ' + G.RUTA_NOM[st.ruta] + ': prueba inicial.', 'ruta'); }
@@ -849,6 +944,8 @@ G.reconstruir = function (sesiones, disp, ahora) {
       }
     }
   }
+  anotaCampo(previa, posAntes);
+  subeArranque(previa);
   st.cfg = G.config(st);
   return st;
 };
@@ -901,26 +998,90 @@ G.rehacer = function (cfg, rnd, acts, finT, finMot) {
   if (m.fase !== 'fin' && finT != null) { toma(finT); if (m.fase !== 'fin') m.terminar(finMot || 'manual', finT); }
   return { motor: m, pulsos: P, acts: hechas };
 };
+/* talón v0.5: el sendero. 12 senderos (3 eras × 4 rutas) suben juntos los 3087 m del Pico Duarte; el volumen es el último
+   campamento de la ruta S+T+F de cada era. */
+G.v6 = true;
+G.ALTURA = 3087;
+G.campamentos = (ruta) => {
+  const L = [{ est: 'prueba', nom: 'Prueba' }, { est: 'velocidad', nom: 'Velocidad E4' }];
+  G.ordenEval(ruta).forEach((e, i) => L.push({ est: 'eval', evalIdx: i, nom: 'Evaluación ' + e, sub: e }));
+  ['W1', 'W2', 'W3', 'R'].forEach(p => L.push({ est: p, nom: p === 'R' ? 'Random' : p }));
+  [['RES', 'Resistencia'], ['INT', 'Intervalos'], ['TEC', 'Técnica']].forEach(x => L.push({ est: x[0], nom: x[1] }));
+  if (ruta === G.RUTAS.length - 1) L.push({ est: 'VOL', nom: 'Volumen' });
+  return L;
+};
+G.sendero = st => {
+  const tramo = G.ALTURA / (3 * G.RUTAS.length), ti = (st.h - 1) * G.RUTAS.length + st.ruta, C = G.campamentos(st.ruta);
+  let ic = C.findIndex(c => c.est === st.est && (c.est !== 'eval' || c.evalIdx === st.evalIdx));
+  if (st.fin) ic = C.length;
+  let frac = 0;
+  if (st.est === 'velocidad' && st.vel.arranque != null) frac = Math.max(0, Math.min(0.95, (st.vel.arranque - 20) / (G.META_VEL - 20)));
+  const paso = 1 / (C.length + 1);   // campamentos + cima
+  const dentro = Math.max(0, ic) * paso + frac * paso;
+  const hechos = C.map(c => st.campos.filter(x => x.h === st.h && x.ruta === st.ruta && x.est === c.est && (c.est !== 'eval' || x.evalIdx === c.evalIdx)).pop() || null);
+  const comp = [];
+  for (let h = 1; h <= 3; h++) for (let r = 0; r < G.RUTAS.length; r++) {
+    if ((h - 1) * G.RUTAS.length + r >= ti && !st.fin) continue;
+    const cs = st.campos.filter(x => x.h === h && x.ruta === r); if (!cs.length) continue;
+    comp.push({ h: h, ruta: r, desde: cs[0].t, hasta: cs[cs.length - 1].t, m0: Math.round(((h - 1) * G.RUTAS.length + r) * tramo), m1: Math.round(((h - 1) * G.RUTAS.length + r + 1) * tramo) });
+  }
+  return { campos: C, actual: ic, hechos: hechos, m0: Math.round(ti * tramo), m1: Math.round((ti + 1) * tramo), metros: st.fin ? G.ALTURA : Math.round((ti + dentro) * tramo), tramo: tramo, completados: comp };
+};
+/* talón v0.4: la mejor velocidad aguantada 10 min seguidos sin tipo 2, en E4, en una sesión (oficial o Reflejo).
+   Tramos limpios = pulsos E4 seguidos sin hueco (el enfriamiento y las pausas cortan el tramo). Ventana de 10 min: vale su ritmo más bajo. */
+G.sN = function (s, ventana) {
+  const P = (s && s.pulsos) || []; if (!P.length) return null;
+  let best = null, tramo = [];
+  const cierra = () => {
+    for (let i = 0, j = 0, dq = []; i < tramo.length; i++) {
+      while (j < tramo.length && tramo[j].t - tramo[i].t < ventana) { while (dq.length && tramo[dq[dq.length - 1]].r >= tramo[j].r) dq.pop(); dq.push(j); j++; }
+      if (j >= tramo.length) break;
+      while (dq.length && tramo[dq[dq.length - 1]].r >= tramo[j].r) dq.pop(); dq.push(j);   // incluye el pulso que completa los 10 min
+      while (dq[0] < i) dq.shift();
+      const m = tramo[dq[0]].r; if (best == null || m > best) best = m;
+      if (dq[dq.length - 1] === j) dq.pop();   // se vuelve a agregar en la siguiente vuelta
+    }
+    tramo = [];
+  };
+  for (const p of P) {
+    const ant = tramo[tramo.length - 1];
+    if (p.e !== 'E4' || (ant && p.t - ant.t > Math.max(8, 2.5 * 60 / Math.max(G.MIN, ant.r)))) cierra();
+    if (p.e === 'E4') tramo.push(p);
+  }
+  cierra();
+  return best;
+};
+G.s10 = s => G.sN(s, 600);
+G.s5 = s => G.sN(s, 300);
+G.s15 = s => G.sN(s, 900);
+/* meta final: la primera sesión con 15 min seguidos sin tipo 2 a 120 o más */
+G.metaFinal = sesiones => { const S = (sesiones || []).filter(G.esV4).slice().sort((a, b) => a.inicio < b.inicio ? -1 : 1); for (const s of S) { const v = G.s15(s); if (v != null && v >= G.META_FINAL) return { t: Date.parse(s.inicio), v: v }; } return null; };
 /* talón v0.3: camino a los 1000 enfriamientos. Suma todas las sesiones (las del talón y el resumen del PC).
    Velocidad vigente = la sostenida 10 min sin tipo 2 de la última oficial que la midió (en la prueba inicial, su techo). */
 G.HITOS = [10, 25, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
-G.ESPERADA = { 100: 25, 200: 35, 300: 45, 400: 50, 500: 60, 600: 65, 700: 75, 800: 85, 900: 90, 1000: 100 };
+G.ESPERADA = { 100: 25, 200: 35, 300: 45, 400: 55, 500: 65, 600: 80, 700: 90, 800: 100, 900: 110, 1000: 120 };
 G.camino = function (sesiones, pc, ahora) {
   ahora = ahora || Date.now();
   const E = [];
-  ((pc && pc.sesiones) || []).forEach(p => E.push({ t: Date.parse(p.inicio), enfr: p.enfr || 0, vel: p.best != null ? p.best : null, origen: 'dedo', id: 'pc-' + p.inicio, tipo: p.tipo }));
+  ((pc && pc.sesiones) || []).forEach(p => E.push({ t: Date.parse(p.inicio), enfr: p.enfr || 0, vel: p.best != null ? p.best : null, origen: 'dedo', id: 'pc-' + p.inicio, tipo: p.tipo, metS: p.activoS || 0, enfS: p.enfrS || 0 }));
   (sesiones || []).filter(G.esV4).forEach(s => {
     const r = s.res || {}, M = r.med || {};
-    let vel = null;
-    if (s.tipo === 'oficial' && s.cfg) { if (s.cfg.modo === 'prueba' && M.techo != null) vel = Math.min(G.META_VEL, M.techo); else if (s.cfg.modo === 'velocidad' && M.best != null) vel = M.best; }
-    E.push({ t: Date.parse(s.inicio), enfr: (r.total && r.total.enfr) || 0, vel: vel, origen: 'talon', id: s.id, tipo: s.tipo === 'oficial' ? 'oficial' : 'reflejo' });
+    let vel = G.s10(s);
+    if (vel == null && s.tipo === 'oficial' && s.cfg) { if (s.cfg.modo === 'prueba' && M.techo != null) vel = Math.min(G.META_VEL, M.techo); else if (s.cfg.modo === 'velocidad' && M.best != null) vel = M.best; }
+    const T = r.total || {};
+    E.push({ t: Date.parse(s.inicio), enfr: T.enfr || 0, vel: vel, origen: 'talon', id: s.id, tipo: s.tipo === 'oficial' ? 'oficial' : 'reflejo', metS: T.activoS || 0, enfS: T.enfrS || 0 });
   });
   E.sort((a, b) => a.t - b.t);
   let cum = 0, vig = null, vigO = null;
   const puntos = [], hitos = [];
+  const estable = e => {   // v0.4: la mejor de las últimas 2 semanas (mismo origen: dedo o talón)
+    let m = null; E.forEach(x => { if (x.origen === e.origen && x.vel != null && x.t <= e.t && x.t > e.t - 14 * 864e5 && (m == null || x.vel > m)) m = x.vel; }); return m;
+  };
+  let minS = 0;
   E.forEach(e => {
-    const prev = cum; cum += e.enfr;
-    if (e.vel != null) { vig = e.vel; vigO = e.origen; puntos.push({ n: cum, v: e.vel, origen: e.origen, t: e.t }); }
+    const prev = cum; cum += e.enfr; minS += e.metS + e.enfS; e.minAcum = minS / 60;
+    if (e.vel != null) { puntos.push({ n: cum, v: e.vel, origen: e.origen, t: e.t }); }
+    const ve = estable(e); if (ve != null) { vig = ve; vigO = e.origen; }
     G.HITOS.forEach(h => { if (prev < h && cum >= h) hitos.push({ n: h, t: e.t, vel: vig, origen: vigO, esperada: G.ESPERADA[h] || null, id: e.id, tipo: e.tipo }); });
     e.cum = cum;
   });
@@ -928,7 +1089,7 @@ G.camino = function (sesiones, pc, ahora) {
   const sig = G.HITOS.find(h => h > cum) || null;
   const llegada = cum >= 1000 ? null : porSem > 0 ? ahora + (1000 - cum) / porSem * 7 * 864e5 : null;
   const t0 = puntos.find(p => p.origen === 'talon');
-  return { total: cum, sesiones: E, puntos: puntos, hitos: hitos, vigente: vig, vigenteOrigen: vigO, porSemana: Math.round(porSem * 10) / 10, siguiente: sig, faltan: sig ? sig - cum : 0, esperadaSig: sig ? G.ESPERADA[sig] || null : null, llegada: llegada, inicioTalon: t0 ? { n: t0.n, v: t0.v } : null };
+  return { total: cum, minutos: Math.round(minS / 60), sesiones: E, puntos: puntos, hitos: hitos, vigente: vig, vigenteOrigen: vigO, porSemana: Math.round(porSem * 10) / 10, siguiente: sig, faltan: sig ? sig - cum : 0, esperadaSig: sig ? G.ESPERADA[sig] || null : null, llegada: llegada, inicioTalon: t0 ? { n: t0.n, v: t0.v } : null };
 };
 /* talón v0.2.1: calendario bloqueado. Orden fijo O – O – R – – : un día de descanso después de cada oficial
    y dos después del Reflejo. Solo se habilita la sesión que toca, el día que toca; si te atrasas, todo se corre. */
@@ -1155,6 +1316,7 @@ function manana() { const H = LECT.hoy(); return H && H.rigidez != null ? { rigi
 /* =====================================================================
    SESIÓN (v0.2: sin sensor. Un toque = tipo 2; un toque en el enfriamiento = «Se fue»)
    ===================================================================== */
+const FRASES_TEC = ['Rápido abajo, suelto arriba.', 'Hombros sueltos.', 'Mandíbula floja.', 'Solo se mueve el talón.', 'Respira por la nariz, suave.', 'Manos quietas y blandas.'];
 const MULT_E = { E1: 0.3, E2: 0.5, E3: 0.8, E4: 1, E5: 1.1 };   // Combustible por pulso según la E que toca
 const TECHO_TXT = { E1: '0–30 %', E2: '0–50 %', E3: '0–80 %', E4: '0–100 %', E5: '100 % con rebote' };
 const SES = {
@@ -1232,6 +1394,8 @@ const SES = {
     if (a.k === 'entrada') { AU.decir(a.e.replace('E', 'E ')); SES.pintar(); }
     else if (a.k === 'sube') { AU.tono(988, AU.ctx.currentTime + 0.05, 0.15, 'aviso', 0.5); AU.tono(1319, AU.ctx.currentTime + 0.2, 0.2, 'aviso', 0.5); setTimeout(() => AU.decir('Sube a ' + (a.r || SES.s.motor.velAct())), 450); }
     else if (a.k === 'cierre') AU.ok();
+    else if (a.k === 'intenso') { AU.tono(988, AU.ctx.currentTime + 0.05, 0.15, 'aviso', 0.5); setTimeout(() => AU.decir('Intenso, ' + a.e.replace('E', 'E ')), 250); SES.pintar(); }
+    else if (a.k === 'base') { setTimeout(() => AU.decir('Base, ' + a.e.replace('E', 'E ')), 100); SES.pintar(); }
   },
   /* pantalla: la lista de E (la que toca resaltada) o el enfriamiento (número y barra de respiración) */
   pintar() {
@@ -1248,6 +1412,14 @@ const SES = {
     const m = s.motor, n = m.enfrN;
     d.innerHTML = (A.aj.verDatos ? m.velAct() + '/min · ' + G.mmss(m.seg()) + ' · ' : '') + '<b>' + n + '/' + G.META_ENFR + '</b> enfriamientos';
     const E = m.enfrEstado(), f = $('sFase'); if (E && f) f.textContent = 'Ciclo ' + E.ciclo + ' de ' + G.CICLOS;
+    const bq = $('sBloque');
+    if (bq && s.cfg.modo === 'bloques') {   // v0.6: bloque actual de Resistencia / Intervalos / Técnica
+      const B = s.cfg.bloques, i = Math.min(m.bi, B.length - 1), b = B[i], sig = B[i + 1], hecho = B.slice(0, i).reduce((a, x) => a + x.s, 0) + (b.s - Math.max(0, m.blkRest));
+      let t = '<div class="bqT">' + (s.cfg.est === 'INT' ? 'Intervalos · nivel ' + s.cfg.nivel + ' · ' + (b.k === 'int' ? '<b>intenso</b>' : 'base') + ' ' + b.p + ' %' : (s.cfg.est === 'TEC' ? 'Técnica' : 'Resistencia') + ' · ' + b.e + ' al ' + b.p + ' %') + '</div>';
+      t += '<div class="bqN">' + G.mmss(Math.max(0, m.blkRest)) + '</div><div class="bqS">' + G.mmss(hecho) + ' de 20:00' + (sig ? ' · luego ' + sig.e + ' ' + (sig.k === 'int' ? 'intenso ' : sig.k === 'base' ? 'base ' : '') + sig.r + '/min' : '') + ' · tipos 2: ' + m.n2 + ' de ' + G.BLQ_T2 + '</div>';
+      if (s.cfg.est === 'TEC') t += '<div class="bqF">' + FRASES_TEC[Math.floor(m.seg() / 45) % FRASES_TEC.length] + '</div>';
+      bq.innerHTML = t;
+    }
   },
   /* barra de respiración del enfriamiento: sube al inhalar, baja al exhalar (mismo reloj que el sonido) */
   anim() {
@@ -1385,10 +1557,33 @@ function render() {
   document.body.className = 'v-' + v;
   $('app').innerHTML = R();
   if (v === 'sesion') montarSesion();
+  if (v === 'mapa') { const c = $('campoActual'); if (c) requestAnimationFrame(() => { try { c.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (e) { c.scrollIntoView(); } }); }   // v0.5.1: el mapa abre en tu campamento
 }
 function tarjeta(t, cuerpo, cls) { return '<div class="card ' + (cls || '') + '">' + (t ? '<b>' + t + '</b>' : '') + cuerpo + '</div>'; }
 function boton(txt, act, cls, extra) { return '<button class="btn ' + (cls || '') + '" data-act="' + act + '"' + (extra || '') + '>' + txt + '</button>'; }
 
+/* talón v0.6: la puerta del día. Sin lectura de Respiración no hay sesión. Si la lectura no dio «recuperado» o hay dolor en la mañana,
+   la sesión pasa a la noche (desde las 18:00); en la noche, con dolor, pasa al día siguiente. */
+const PUERTA = !PRUEBA || /[?&]puerta=1/.test(location.search);
+const NOCHE_H = 18;
+function puertaHoy() {
+  if (!PUERTA) return { ok: true };
+  const H = LECT.hoy(), hoy = hoyKey(), dm = A.dolorDia && A.dolorDia.dia === hoy ? A.dolorDia : null, dn = A.dolorNoche && A.dolorNoche.dia === hoy ? A.dolorNoche : null;
+  if (!H || !H.vfc) return { ok: false, motivo: 'Sin la lectura de hoy en Respiración no hay sesión.' + (A.lect.h && A.lect.ok ? ' Si ya la hiciste, toca «Releer lecturas».' : ''), releer: true };
+  if (!dm) return { ok: false, pedir: 'dia', motivo: 'Responde primero si tienes dolor hoy.' };
+  const ver = H.vfc.ver, noRec = ver && ver !== 'recuperado';
+  if (!noRec && !dm.dolor) return { ok: true };
+  const por = [noRec ? 'la lectura dio «' + String(ver).replace(/_/g, ' ') + '»' : '', dm.dolor ? 'tienes dolor' : ''].filter(Boolean).join(' y ');
+  if (new Date().getHours() < NOCHE_H) return { ok: false, motivo: 'Como ' + por + ', la sesión pasa a la noche: se abre a las ' + NOCHE_H + ':00.', noche: true };
+  if (!dn) return { ok: false, pedir: 'noche', motivo: 'Es de noche: responde si tienes dolor ahora.' };
+  if (dn.dolor) return { ok: false, motivo: 'Con dolor en la noche, la sesión pasa a mañana.' };
+  return { ok: true, motivo: 'Sesión de noche (' + por + ' en la mañana).' };
+}
+function tarjetaPuerta(pz) {
+  if (pz.pedir === 'dia') return tarjeta('¿Tienes dolor hoy?', '<div class="meta">Si dices que sí, la sesión pasa a la noche.</div><div class="fila3">' + boton('Sin dolor', 'dolorDia:0', 'acc') + boton('Con dolor', 'dolorDia:1') + '</div>');
+  if (pz.pedir === 'noche') return tarjeta(NOCHE_H + ':00 · ¿Tienes dolor ahora?', '<div class="meta">En la mañana la sesión pasó a la noche.</div><div class="fila3">' + boton('Sin dolor: empezar', 'dolorNoche:0', 'acc') + boton('Con dolor: pasar a mañana', 'dolorNoche:1') + '</div>');
+  return '';
+}
 function vInicio() {
   const st = A.st, h = [tabs('inicio')];
   h.push('<h1>GDB talón <span class="ver">v' + G.VERSION.replace(/^t/, '') + '</span></h1>');
@@ -1416,19 +1611,31 @@ function vInicio() {
   h.push(tarjetaCamino(camino(), true));
   let mp = '<div class="meta">' + esc(G.lugar(st)) + ' · <b>' + esc(G.nombreEst(st)) + '</b></div>';
   if (st.cfg) mp += '<div class="meta">' + descCfg(st.cfg) + '</div>';
-  if (st.est === 'velocidad') mp += '<div class="meta">Arranque ' + st.vel.arranque + ' → meta ' + G.META_VEL + ' × 15 min</div>';
+  if (st.est === 'velocidad') mp += '<div class="meta">Arranque ' + st.vel.arranque + ' → cierra con ' + G.META_VEL + ' × 15 min · meta final ' + G.META_FINAL + ' × 15</div>';
   mp += '<div class="meta">Combustible total: ' + Math.round(st.comb).toLocaleString('es-DO') + ' · oficiales ' + st.oficiales + '</div>';
   if (st.valv.cong) mp += '<div class="warn">Progresión congelada: ' + esc(st.valv.motivo) + '</div>';
   h.push(tarjeta('Mapa', mp));
-  const pO = G.puede('oficial', st, A.ses, sem, Date.now()), pR = G.puede('reflejo', st, A.ses, sem, Date.now());
+  let pO = G.puede('oficial', st, A.ses, sem, Date.now()), pR = G.puede('reflejo', st, A.ses, sem, Date.now());
+  if (pO.ok || pR.ok) {   // v0.6: el día toca sesión → la puerta del día decide
+    const pz = puertaHoy();
+    h.push(tarjetaPuerta(pz));
+    if (!pz.ok) { pO = pO.ok ? { ok: false, motivo: pz.motivo } : pO; pR = pR.ok ? { ok: false, motivo: pz.motivo } : pR; if (pz.releer && A.lect.h) h.push(boton('Releer lecturas', 'lectPermiso', 'sm')); }
+    else if (pz.motivo) { if (pO.ok) pO = { ok: true, motivo: pz.motivo + (pO.motivo ? ' ' + pO.motivo : '') }; if (pR.ok) pR = { ok: true, motivo: pz.motivo + (pR.motivo ? ' ' + pR.motivo : '') }; }
+  }
   h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', pO.ok ? 'acc' : '', pO.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo', pR.ok ? 'acc' : '', pR.ok ? '' : ' disabled') + '</div>');
   const mot = pO.ok ? pO.motivo : pR.ok ? pR.motivo : pO.motivo;
   if (mot) h.push('<div class="meta warn">' + esc(mot) + '</div>');
   if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
   return h.join('');
 }
+function descBloques(c) {
+  if (!c.bloques) return '';
+  const Es = []; c.bloques.forEach(b => { if (Es.indexOf(b.e) < 0) Es.push(b.e); });
+  if (c.est === 'INT') { const I = c.bloques.find(b => b.k === 'int'), Bb = c.bloques.find(b => b.k === 'base'); return 'Intervalos nivel ' + c.nivel + ' de ' + G.INT_NIV.length + ': ' + G.mmss(Bb.s) + ' al ' + Bb.p + ' % + ' + (I ? G.mmss(I.s) + ' al ' + I.p + ' %' : '') + ', 20 min. La E cambia en cada vuelta (' + Es.join(', ') + '). Pasa con 2 tipos 2 o menos.'; }
+  return (c.est === 'TEC' ? 'Técnica' : 'Resistencia') + ': 20 min al ' + c.bloques[0].p + ' % de cada E · ' + c.bloques.map(b => b.e + ' ' + b.r).join(' · ') + ' (' + G.mmss(c.bloques[0].s) + ' cada una). Pasa con 2 tipos 2 o menos.';
+}
 function descCfg(c) {
-  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', velocidad: 'Velocidad E4 (10 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: la E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos', reflejo: 'Reflejo' }[c.modo] || c.modo;
+  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', bloques: descBloques(c), velocidad: 'Velocidad E4 (5 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: la E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos', reflejo: 'Reflejo' }[c.modo] || c.modo;
   return m + (c.r0 ? ' · arranca a ' + c.r0 + '/min' : '') + (c.vel ? ' · velocidades ' + Object.keys(c.vel).map(k => k + ' ' + c.vel[k]).join(', ') : '');
 }
 function prepDe(tipo) {
@@ -1467,7 +1674,7 @@ async function cuentaYEmpezar() {
   if (A.vista === 'cuenta') SES.empezar(A.prep);
 }
 function vSesion() {
-  return '<div id="ses"><div id="sDatos"></div>'
+  return '<div id="ses"><div id="sDatos"></div><div id="sBloque"></div>'
     + '<div id="sLista">' + G.ENTRADAS.map(e => '<div class="erow" id="e_' + e + '"><b>' + e + '</b><span>' + TECHO_TXT[e] + '</span></div>').join('') + '</div>'
     + '<div id="sEnfr" hidden><div class="sTit">Enfriamiento</div><div id="sNumE"></div><div class="barraV"><div id="sBarra"></div></div><div id="sResp"></div><div id="sFase"></div><div class="sTxt">Toca cuando baje la sensación («Se fue»)</div></div>'
     + '<div class="sAyuda">Toca la pantalla: tipo 2</div>'
@@ -1489,7 +1696,7 @@ function montarSesion() {
 }
 function vFinal() {
   const s = SES.s, r = s.res.res, h = [];
-  const nomRes = { meta: '¡Meta! 100 × 15 min', medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
+  const nomRes = { meta: '¡Meta! ' + G.META_VEL + ' × 15 min', medido: 'Medido', sube: 'Subes', mantiene: 'Mantienes', fallo: 'No pasa', aprobado: 'Aprobado', incompleta: 'Incompleta', reflejo: 'Reflejo', libre: 'Libre' };
   h.push('<h1>Sesión terminada</h1>');
   hitosDeSesion().forEach(x => h.push(tarjetaHito(x)));
   let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
@@ -1548,6 +1755,10 @@ function barraHitos(C) {
   G.HITOS.forEach(h => { const et = [100, 500, 1000].indexOf(h) >= 0; g += '<div class="mk' + (C.total >= h ? ' ok' : '') + '" style="left:' + Math.min(99.5, pct(h)) + '%">' + (et ? '<span>' + h + '</span>' : '') + '</div>'; });
   return g + '</div>';
 }
+function tarjetaMetaFinal() {
+  const mf = G.metaFinal(A.ses), m15 = A.ses.filter(G.esV4).map(G.s15).filter(v => v != null);
+  return '<div class="card' + (mf ? ' hito' : '') + '"><div class="fila2"><b>Meta final: ' + G.META_FINAL + ' × 15 min</b><span>' + (mf ? '✓ ' + fechaCorta(mf.t) : 'pendiente') + '</span></div><div class="meta">Cuenta en cualquier sesión, oficial o Reflejo. Mejor 15 min seguidos sin tipo 2: ' + (m15.length ? Math.max.apply(null, m15) + '/min' : '—') + '.</div></div>';
+}
 function tarjetaCamino(C, corta) {
   let t = '<div class="fila2"><b>Camino a los 1000</b><span class="numG">' + C.total + '</span></div>' + barraHitos(C);
   t += '<div class="meta">' + (C.siguiente ? 'Próximo hito: ' + C.siguiente + ' · faltan ' + C.faltan : '¡Llegaste a los 1000!') + '</div>';
@@ -1584,15 +1795,15 @@ function grafico(titulo, xs, series, opt) {
 /* enfriamientos acumulados (x, 0–1000) contra velocidad sostenida (y, 0–100), con la línea esperada */
 function graficoCamino(C) {
   const W = 360, H = 210, L = 34, R = 10, T = 14, B = 30;
-  const X = n => L + (W - L - R) * Math.min(1000, n) / 1000, Y = v => T + (H - T - B) * (1 - Math.min(100, v) / 100);
-  let g = ejes(0, 100, W, H, L, R, T, B);
+  const X = n => L + (W - L - R) * Math.min(1000, n) / 1000, Y = v => T + (H - T - B) * (1 - Math.min(G.META_FINAL, v) / G.META_FINAL);
+  let g = ejes(0, G.META_FINAL, W, H, L, R, T, B);
   [0, 250, 500, 750, 1000].forEach(n => { g += '<text x="' + X(n) + '" y="' + (H - 14) + '" fill="#7d838e" font-size="10" text-anchor="' + (n === 1000 ? 'end' : 'middle') + '">' + n + '</text>'; });
   g += '<text x="' + (W / 2) + '" y="' + (H - 2) + '" fill="#7d838e" font-size="10" text-anchor="middle">enfriamientos acumulados</text>';
   const i0 = C.inicioTalon || { n: C.total, v: C.vigente || G.MIN };
   const esp = [[i0.n, i0.v]].concat(Object.keys(G.ESPERADA).map(Number).filter(h => h > i0.n).map(h => [h, G.ESPERADA[h]]));
   g += '<path d="' + esp.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('') + '" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5 4"/>';
   esp.slice(1).forEach(p => { g += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2" fill="#6b7280"/>'; });
-  g += '<rect x="' + (X(1000) - 6) + '" y="' + (Y(100) - 6) + '" width="12" height="12" fill="none" stroke="#e8e8e8"/>';
+  g += '<rect x="' + (X(1000) - 6) + '" y="' + (Y(G.META_FINAL) - 6) + '" width="12" height="12" fill="none" stroke="#e8e8e8"/>';
   ['dedo', 'talon'].forEach(o => {
     const P = C.puntos.filter(p => p.origen === o); if (!P.length) return;
     const c = o === 'dedo' ? '#8b919c' : '#e8e8e8';
@@ -1600,7 +1811,26 @@ function graficoCamino(C) {
     P.forEach(p => { g += o === 'dedo' ? '<circle cx="' + X(p.n).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3" fill="none" stroke="' + c + '"/>' : '<circle cx="' + X(p.n).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3.2" fill="' + c + '"/>'; });
   });
   if (C.vigente != null) g += '<text x="' + Math.min(W - 120, X(C.total) + 10) + '" y="' + (Y(C.vigente) + 16) + '" fill="#cfd3da" font-size="10">estás aquí: ' + C.total + ' · ' + C.vigente + '/min</text>';
-  return '<div class="card"><b>Camino: enfriamientos y velocidad</b><div class="meta"><span style="color:#8b919c">○ dedo</span> &nbsp; <span style="color:#e8e8e8">● talón</span> &nbsp; <span style="color:#6b7280">- - esperada</span> · meta ' + G.META_VEL + ' × 15 min</div><svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>';
+  return '<div class="card"><b>Camino: enfriamientos y velocidad</b><div class="meta"><span style="color:#8b919c">○ dedo</span> &nbsp; <span style="color:#e8e8e8">● talón</span> &nbsp; <span style="color:#6b7280">- - esperada</span> · meta final ' + G.META_FINAL + ' × 15 min</div><svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>';
+}
+function graficoMinutos(C) {
+  const S = C.sesiones; if (!S.length) return tarjeta('Minutos de práctica', '<div class="meta">Sin datos todavía.</div>');
+  const W = 360, H = 200, L = 34, R = 38, T = 14, B = 26, n = S.length, bw = Math.max(3, Math.min(18, (W - L - R) / n * 0.7));
+  const mx = Math.max(10, Math.max.apply(null, S.map(e => (e.metS + e.enfS) / 60))), tot = Math.max(1, S[n - 1].minAcum);
+  const X = i => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1)), Y = v => T + (H - T - B) * (1 - v / mx), Y2 = v => T + (H - T - B) * (1 - v / tot);
+  let g = ejes(0, mx, W, H, L, R, T, B);
+  for (let k = 0; k <= 4; k++) g += '<text x="' + (W - R + 5) + '" y="' + (T + (H - T - B) * (1 - k / 4) + 4) + '" fill="#9aa0aa" font-size="10">' + Math.round(tot * k / 4) + '</text>';
+  S.forEach((e, i) => {
+    const m = e.metS / 60, en = e.enfS / 60, x = X(i) - bw / 2;
+    g += '<rect x="' + x.toFixed(1) + '" y="' + Y(m).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (Y(0) - Y(m)).toFixed(1) + '" fill="' + (e.origen === 'dedo' ? '#5b616c' : '#cfd3da') + '"/>';
+    g += '<rect x="' + x.toFixed(1) + '" y="' + Y(m + en).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (Y(m) - Y(m + en)).toFixed(1) + '" fill="#7fb6d9"/>';
+  });
+  g += '<path d="' + S.map((e, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y2(e.minAcum).toFixed(1)).join('') + '" fill="none" stroke="#e8a87c" stroke-width="2"/>';
+  const paso = Math.max(1, Math.ceil(n / 5));
+  S.forEach((e, i) => { if (i % paso === 0 || i === n - 1) g += '<text x="' + X(i) + '" y="' + (H - 7) + '" fill="#7d838e" font-size="10" text-anchor="' + (n > 1 && i === n - 1 ? 'end' : n > 1 && i === 0 ? 'start' : 'middle') + '">' + fechaCorta(e.t) + '</text>'; });
+  const sinPC = A.pc && !A.pc.sesiones.some(p => p.activoS);
+  return '<div class="card"><b>Minutos de práctica</b><div class="meta">Total: <b>' + C.minutos.toLocaleString('es-DO') + ' min</b> (' + f1(C.minutos / 60) + ' h)</div><div class="meta"><span style="color:#cfd3da">■ metrónomo (talón)</span> &nbsp;<span style="color:#5b616c">■ metrónomo (dedo)</span> &nbsp;<span style="color:#7fb6d9">■ enfriamiento</span> &nbsp;<span style="color:#e8a87c">— acumulado (eje derecho)</span></div>'
+    + (sinPC ? '<div class="meta warn">El resumen del PC no trae los minutos: reimporta el resumen nuevo.</div>' : '') + '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>';
 }
 function tablaHitos(C) {
   let t = '<table class="t"><tr><th>Hito</th><th>Fecha</th><th>Real</th><th>Esperada</th></tr>';
@@ -1610,13 +1840,51 @@ function tablaHitos(C) {
     else if (h === C.siguiente) t += '<tr class="sig"><td>' + h + '</td><td>faltan ' + C.faltan + '</td><td>—</td><td>' + (G.ESPERADA[h] || '—') + '</td></tr>';
     else if (h > C.total) t += '<tr class="fut"><td>' + h + '</td><td></td><td></td><td>' + (G.ESPERADA[h] || '—') + '</td></tr>';
   });
-  return tarjeta('Hitos', t + '</table><div class="meta">Real = la velocidad sostenida 10 min sin tipo 2 vigente al cruzar el hito.</div>');
+  return tarjeta('Hitos', t + '</table><div class="meta">Real = la mejor velocidad aguantada 10 min seguidos sin tipo 2 en las 2 semanas antes de cruzar el hito.</div>');
+}
+/* v0.5: el sendero de la ruta en curso, de abajo (prueba) hacia arriba (cima de la ruta) */
+function svgSendero(st, S) {
+  const C = S.campos, n = C.length + 1, W = 360, H = 70 + n * 52, yB = H - 34, yT = 34;
+  const P = [];
+  for (let i = 0; i < n; i++) P.push({ x: i === n - 1 ? W / 2 : (i % 2 ? 268 : 92), y: yB - (yB - yT) * i / (n - 1) });
+  const seg = (a, b) => 'C ' + a.x + ' ' + ((a.y + b.y) / 2) + ', ' + b.x + ' ' + ((a.y + b.y) / 2) + ', ' + b.x + ' ' + b.y;
+  let d = 'M ' + P[0].x + ' ' + P[0].y; for (let i = 1; i < n; i++) d += ' ' + seg(P[i - 1], P[i]);
+  let dh = 'M ' + P[0].x + ' ' + P[0].y; for (let i = 1; i <= Math.min(S.actual, n - 1); i++) dh += ' ' + seg(P[i - 1], P[i]);
+  let g = '<path d="' + d + '" fill="none" stroke="#262b33" stroke-width="7" stroke-linecap="round"/>';
+  if (S.actual > 0) g += '<path d="' + dh + '" fill="none" stroke="#cfd3da" stroke-width="3.5" stroke-linecap="round"/>';
+  const lado = i => P[i].x < W / 2 ? 'start' : 'end', tx = i => P[i].x < W / 2 ? P[i].x + 18 : P[i].x - 18;
+  C.forEach((c, i) => {
+    const p = P[i], hecho = S.hechos[i] && i < S.actual, act = i === S.actual;
+    if (act) {
+      g += '<circle id="campoActual" cx="' + p.x + '" cy="' + p.y + '" r="14" fill="#e8e8e8"/><text x="' + p.x + '" y="' + (p.y + 4) + '" fill="#111" font-size="10" font-weight="700" text-anchor="middle">' + (c.est === 'velocidad' ? st.vel.arranque : '●') + '</text>';
+      g += '<text x="' + tx(i) + '" y="' + (p.y - 3) + '" fill="#f2f2f2" font-size="13" font-weight="700" text-anchor="' + lado(i) + '">' + esc(c.nom) + '</text>';
+      g += '<text x="' + tx(i) + '" y="' + (p.y + 13) + '" fill="#cfd3da" font-size="11" text-anchor="' + lado(i) + '">' + esc(c.est === 'velocidad' ? 'arranque ' + st.vel.arranque + ' → ' + G.META_VEL + ' × 15' : c.est === 'INT' ? 'nivel ' + ((st.intNivel || 0) + 1) + ' de ' + G.INT_NIV.length : 'aquí estás') + '</text>';
+    } else if (i < S.actual) {
+      g += '<circle cx="' + p.x + '" cy="' + p.y + '" r="9" fill="#cfd3da"/><text x="' + p.x + '" y="' + (p.y + 4) + '" fill="#111" font-size="10" text-anchor="middle">✓</text>';
+      g += '<text x="' + tx(i) + '" y="' + (p.y - 2) + '" fill="#cfd3da" font-size="12" text-anchor="' + lado(i) + '">' + esc(c.nom) + '</text>';
+      g += '<text x="' + tx(i) + '" y="' + (p.y + 13) + '" fill="#8b919c" font-size="10.5" text-anchor="' + lado(i) + '">' + (hecho ? fechaCorta(S.hechos[i].t) + ' · ' + esc(S.hechos[i].marca) : 'hecho') + '</text>';
+    } else {
+      g += '<circle cx="' + p.x + '" cy="' + p.y + '" r="7" fill="#15181d" stroke="#3a3f4a" stroke-width="1.5"/>';
+      g += '<text x="' + tx(i) + '" y="' + (p.y + 4) + '" fill="#5b616c" font-size="11.5" text-anchor="' + lado(i) + '">' + esc(c.nom) + '</text>';
+    }
+  });
+  const pc = P[n - 1];
+  g += '<path d="M ' + (pc.x - 11) + ' ' + (pc.y + 7) + ' L ' + pc.x + ' ' + (pc.y - 12) + ' L ' + (pc.x + 11) + ' ' + (pc.y + 7) + ' Z" fill="' + (S.actual >= n - 1 ? '#e8e8e8' : '#4b5260') + '"/>';
+  g += '<text x="' + pc.x + '" y="' + (pc.y - 18) + '" fill="#9aa0aa" font-size="11" text-anchor="middle">Cima de la ruta · ' + S.m1 + ' m</text>';
+  g += '<text x="' + P[0].x + '" y="' + (P[0].y + 24) + '" fill="#6b7280" font-size="10" text-anchor="middle">' + S.m0 + ' m</text>';
+  return '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>';
 }
 function vMapa() {
-  const st = A.st, h = [tabs('mapa')];
+  const st = A.st, h = [tabs('mapa')], S = G.sendero(st);
+  const pct = Math.round(S.metros / G.ALTURA * 1000) / 10;
+  h.push('<div class="card"><div class="fila2"><b>' + (st.fin ? 'Cima del Pico Duarte' : esc(G.HERR[st.h]) + ' · ' + G.RUTA_NOM[st.ruta]) + '</b><span class="numG">' + S.metros.toLocaleString('es-DO') + ' m</span></div>'
+    + '<div class="trk"><div class="fil" style="width:' + Math.max(0.5, pct) + '%"></div>' + [1, 2].map(x => '<div class="mk" style="left:' + (x * 100 / 3) + '%"><span>H' + (x + 1) + '</span></div>').join('') + '<div class="mk" style="left:99.5%"><span>' + G.ALTURA + '</span></div></div>'
+    + '<div class="meta">' + pct + ' % del Pico · este sendero: ' + S.m0 + '–' + S.m1 + ' m</div>' + (st.fin ? '' : svgSendero(st, S)) + '</div>');
+  if (S.completados.length) h.push(tarjeta('Senderos completados', S.completados.slice().reverse().map(x => '<div class="meta">✓ ' + esc(G.HERR[x.h]) + ' · ' + G.RUTA_NOM[x.ruta] + ' · ' + x.m0 + '–' + x.m1 + ' m · ' + fechaCorta(x.desde) + ' → ' + fechaCorta(x.hasta) + '</div>').join('')));
+  h.push('<details class="plegable"><summary>Ver la tabla del mapa</summary>');
   h.push(tarjeta('Eras', '<div class="chips">' + [1, 2, 3].map(x => '<span class="chip st ' + (st.fin || x < st.h ? 'hecho' : x === st.h ? 'actual' : 'bloq') + '">' + G.HERR[x] + '</span>').join('') + '</div>'));
   if (!st.fin) {
-    const cols = G.EST, ie = cols.indexOf(st.est), cab = { prueba: 'Pr', velocidad: 'Vel', eval: 'Ev', W1: 'W1', W2: 'W2', W3: 'W3', R: 'R' };
+    const cols = G.EST, ie = cols.indexOf(st.est), cab = { prueba: 'Pr', velocidad: 'Vel', eval: 'Ev', W1: 'W1', W2: 'W2', W3: 'W3', R: 'R', RES: 'Res', INT: 'Int', TEC: 'Téc' };
     let t = '<table class="t mapa"><tr><th></th>' + cols.map(c => '<th>' + cab[c] + '</th>').join('') + '</tr>';
     for (let r = 0; r < G.RUTA_NOM.length; r++) {
       t += '<tr><td class="n">' + G.RUTA_NOM[r] + '</td>';
@@ -1628,18 +1896,21 @@ function vMapa() {
       });
       t += '</tr>';
     }
-    t += '<tr><td class="n">Volumen</td><td colspan="7" class="' + (st.est === 'VOL' ? 'actual' : 'bloq') + '">' + (st.est === 'VOL' ? '● ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos' : '·') + '</td></tr></table>';
-    h.push(tarjeta(esc(G.HERR[st.h]) + ' · rutas y estaciones', t + '<div class="meta">Pr prueba inicial · Vel velocidad E4 · Ev evaluación E5, E3, E2, E1 · W1 9/1 · W2 5/1 · W3 3/1 · R random</div><div class="meta">Hoy: ' + esc(G.nombreEst(st)) + ' · ruta ' + G.RUTA_NOM[st.ruta] + '</div>'));
+    t += '<tr><td class="n">Volumen</td><td colspan="' + cols.length + '" class="' + (st.est === 'VOL' ? 'actual' : 'bloq') + '">' + (st.est === 'VOL' ? '● ' + st.vol.obj.toLocaleString('es-DO') + ' pulsos' : '·') + '</td></tr></table>';
+    h.push(tarjeta(esc(G.HERR[st.h]) + ' · rutas y estaciones', t + '<div class="meta">Pr prueba inicial · Vel velocidad E4 · Ev evaluación E5, E3, E2, E1 · W1 9/1 · W2 5/1 · W3 3/1 · R random · Res resistencia · Int intervalos · Téc técnica</div><div class="meta">Hoy: ' + esc(G.nombreEst(st)) + ' · ruta ' + G.RUTA_NOM[st.ruta] + '</div>'));
   }
   const vel = st.est === 'velocidad' ? st.vel.arranque : (st.max.E4 || null);
   if (vel != null || st.est === 'prueba') {
-    const p = Math.round(Math.min(100, (vel || 0)) / G.META_VEL * 100);
-    let t = '<div class="trk"><div class="fil" style="width:' + p + '%"></div>' + [20, 40, 60, 80].map(v => '<div class="mk" style="left:' + v + '%"><span>' + v + '</span></div>').join('') + '<div class="mk" style="left:99.5%"><span>100</span></div></div>';
-    t += '<div class="meta">' + (st.est === 'prueba' ? 'Primero la prueba inicial.' : st.est === 'velocidad' ? 'Arranque ' + st.vel.arranque + ' · sube +5 cada 10 min limpios. En ' + G.META_VEL + ' deja de subir y cuenta 15 min limpios.' : 'Meta lograda: E4 = ' + st.max.E4 + '.') + '</div>';
+    const p = Math.round(Math.min(G.META_VEL, (vel || 0)) / G.META_VEL * 100), C4 = camino();
+    let t = '<div class="trk"><div class="fil" style="width:' + p + '%"></div>' + [20, 40, 60, 80, 100].map(v => '<div class="mk" style="left:' + (v / G.META_VEL * 100) + '%"><span>' + v + '</span></div>').join('') + '<div class="mk" style="left:99.5%"><span>' + G.META_VEL + '</span></div></div>';
+    if (C4.vigente != null) t += '<div class="meta">Mejor 10 min seguidos sin tipo 2 (últimas 2 semanas): ' + C4.vigente + '/min</div>';
+    t += '<div class="meta">' + (st.est === 'prueba' ? 'Primero la prueba inicial.' : st.est === 'velocidad' ? 'Arranque ' + st.vel.arranque + ' · sube +5 cada 5 min limpios. En ' + G.META_VEL + ' deja de subir y cuenta 15 min limpios.' : 'Meta lograda: E4 = ' + st.max.E4 + '.') + '</div>';
     if (st.est === 'velocidad') t += '<div class="meta">Fallos seguidos al arranque: ' + st.vel.sinSubir + ' de ' + G.FALLOS + ' (al tercero baja 5). «Mantienes» no es fallo.</div>';
     h.push(tarjeta('Velocidad E4 → ' + G.META_VEL + ' × 15 min', t));
   }
+  h.push(tarjetaMetaFinal());
   h.push(tarjeta('Tus máximos', '<table class="t"><tr>' + G.ENTRADAS.map(e => '<th>' + e + '</th>').join('') + '</tr><tr>' + G.ENTRADAS.map(e => '<td>' + (st.max[e] || (e === 'E4' && st.est === 'velocidad' ? st.vel.arranque + '*' : '—')) + '</td>').join('') + '</tr></table>' + (st.est === 'velocidad' ? '<div class="meta">* E4: arranque actual de la estación de velocidad.</div>' : '')));
+  h.push('</details>');
   const ev = st.eventos.slice(-10).reverse();
   if (ev.length) h.push(tarjeta('Mapa: lo último', ev.map(e => '<div class="meta">' + fechaCorta(e.t) + ' · ' + esc(e.txt) + '</div>').join('')));
   return h.join('');
@@ -1647,8 +1918,10 @@ function vMapa() {
 function vHistorial() {
   const C = camino(), h = [tabs('historial')];
   h.push(tarjetaCamino(C, false));
+  h.push(tarjetaMetaFinal());
   h.push(graficoCamino(C));
   h.push(tablaHitos(C));
+  h.push(graficoMinutos(C));
   const S = A.ses.slice().sort((a, b) => a.inicio < b.inicio ? -1 : 1), d = s => fechaCorta(Date.parse(s.inicio));
   const V = S.filter(s => s.tipo === 'oficial' && s.cfg && (s.cfg.modo === 'velocidad' || s.cfg.modo === 'prueba'));
   h.push(grafico('Velocidad E4', V.map(d), [{ n: 'Arranque', c: '#6b7280', dash: true, v: V.map(s => s.cfg.modo === 'velocidad' ? s.res.med && s.res.med.arranque : null) }, { n: 'Sostenida 10 min', c: '#e8e8e8', v: V.map(s => s.res.med ? (s.cfg.modo === 'prueba' ? s.res.med.techo : s.res.med.best) : null) }], { min: 0 }));
@@ -1704,7 +1977,7 @@ document.addEventListener('click', async ev => {
   AU.iniciar();
   switch (k) {
     case 'ver': A.vista = x; render(); break;
-    case 'prepOficial': case 'prepReflejo': if (!G.puede(k === 'prepOficial' ? 'oficial' : 'reflejo', A.st, A.ses, null, Date.now()).ok) break; A.prep = prepDe(k === 'prepOficial' ? 'oficial' : 'reflejo'); A.vista = 'preparar'; render(); break;
+    case 'prepOficial': case 'prepReflejo': if (!G.puede(k === 'prepOficial' ? 'oficial' : 'reflejo', A.st, A.ses, null, Date.now()).ok || !puertaHoy().ok) break; A.prep = prepDe(k === 'prepOficial' ? 'oficial' : 'reflejo'); A.vista = 'preparar'; render(); break;
     case 'vel': A.prep.cfg.r0 = G.clampV(A.prep.cfg.r0 + +x); render(); break;
     case 'setE': A.prep.cfg.e = x; render(); break;
     case 'var': if (!A.prep.fijas) { A.prep.vars[x] = !A.prep.vars[x]; A.prep.cfg.vars = Object.assign({}, A.prep.vars); } render(); break;
@@ -1729,6 +2002,8 @@ document.addEventListener('click', async ev => {
     case 'quitar': await DB.del('audio', x); delete A.audios[x]; delete AU.buf[x]; render(); break;
     case 'verDatos': A.aj.verDatos = !A.aj.verDatos; guardarAj(); render(); break;
     case 'irInicio': A.vista = 'inicio'; render(); break;
+    case 'dolorDia': A.dolorDia = { dia: hoyKey(), dolor: x === '1', t: Date.now() }; await DB.put('kv', A.dolorDia, 'dolorDia'); render(); break;
+    case 'dolorNoche': A.dolorNoche = { dia: hoyKey(), dolor: x === '1', t: Date.now() }; await DB.put('kv', A.dolorNoche, 'dolorNoche'); render(); break;
     case 'darAcceso': await darAcceso(); break;
     case 'instalarApp': if (A.instalar) { A.instalar.prompt(); try { await A.instalar.userChoice; } catch (e) { } A.instalar = null; render(); } break;
     case 'hitosVistos': await marcarVistos(pendientes()); A.vista = 'inicio'; render(); break;
@@ -1828,6 +2103,7 @@ const nomPerm = { granted: 'concedido', prompt: 'preguntar', denied: 'negado', '
     A.dir.h = (await DB.get('kv', 'dirSes')) || null;
     A.desc = new Set((await DB.get('kv', 'descartadas')) || []);
     A.permLog = (await DB.get('kv', 'permLog')) || [];
+    A.dolorDia = (await DB.get('kv', 'dolorDia')) || null; A.dolorNoche = (await DB.get('kv', 'dolorNoche')) || null;
     A.pc = (await DB.get('kv', 'pc')) || null; A.fh = (await DB.get('kv', 'frasesHitos')) || {}; A.hv = new Set((await DB.get('kv', 'hitosVistos')) || []);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
