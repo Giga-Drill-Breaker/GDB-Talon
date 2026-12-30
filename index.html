@@ -106,6 +106,10 @@ details.plegable{margin-top:8px}details.plegable>summary{cursor:pointer;color:#c
 details.plegable>summary::-webkit-details-marker{display:none}details.plegable>summary::before{content:'▸ ';color:#8b919c}details.plegable[open]>summary::before{content:'▾ '}
 #ses #sBloque{position:absolute;top:44px;left:0;right:56px;text-align:center;color:#cfd3da}
 .bqT{font-size:14px;color:#9aa0aa}.bqT b{color:#f2f2f2}.bqN{font-size:30px;font-weight:700;color:#f2f2f2;line-height:1.1}.bqS{font-size:12px;color:#7d838e}.bqF{font-size:16px;color:#e8e8e8;margin-top:4px}
+/* v0.7: marca de los 30 min y calentamiento */
+#ses #sAviso{position:absolute;bottom:64px;left:12px;right:12px;text-align:center;background:#3a3216;color:var(--ama);border:1px solid #6b5a1f;border-radius:10px;padding:8px 10px;font-size:16px;pointer-events:none}
+#ses #sAviso[hidden]{display:none}
+.btn.big3{font-size:26px;padding:26px 14px;margin-top:10px}
 
 </style>
 </head>
@@ -123,11 +127,12 @@ details.plegable>summary::-webkit-details-marker{display:none}details.plegable>s
    ===================================================================== */
 'use strict';
 const G = {};
-G.VERSION = 't0.6.0';
+G.VERSION = 't0.7.0';
 G.DIA = 86400000;
 G.MIN = 10; G.TOPE = 120; G.PASO = 5;
 G.T2_MAX = Infinity;      // talón v0.2: sin tope de tipos 2 (la meta es ≥ 10 enfriamientos)
-G.META_ENFR = 10;         // v2.4: enfriamientos por sesión para reentrenar el reflejo
+G.META_ENFR = 6;          // talón v0.7: 6 por sesión (provisional; antes 10). Sesiones de 30 min
+G.AVISO_S = 1800;         // talón v0.7: aviso a los 30 min de sesión (no corta; el calentamiento no cuenta)
 G.usosEnfr = r => (r && r.total && r.total.enfr != null) ? r.total.enfr : Math.round(((r && r.total && r.total.ciclos) || 0) / G.CICLOS);   // v2.5: con «Se fue» se cuentan los usos
 G.CICLOS = 10;            // ciclos de respiración por enfriamiento
 G.PRUEBA_N = 10;          // pulsos de prueba después del enfriamiento
@@ -181,7 +186,7 @@ G.hoyToca = (sesiones, ahora) => {
   if (G.esX(u)) pos = 4;
   else { let c = 0; for (const s of L) { if (s.tipo === 'oficial') c++; else break; } pos = c === 1 ? 0 : 2; }
   const sigX = 'reflejo';   // talón v0.1: sin Tolerancia (se definirá cómo marcar los tipos sin tocar el tobillo)
-  const sig = pos === 2 ? sigX : 'oficial', gap = 2;   // talón v0.6: un día de descanso entre todas las sesiones
+  const sig = 'oficial', gap = 2;   // talón v0.7: sesión única (sin O-O-R); un día de descanso entre todas las sesiones
   const kd = k => Date.parse(k + 'T12:00:00'), dU = G.diaKey(Date.parse(u.inicio));
   const dias = Math.round((kd(G.diaKey(ahora || Date.now())) - kd(dU)) / 864e5);
   const fSig = (() => { const d = new Date(Date.parse(u.inicio)); return G.diaKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + gap, 12).getTime()); })();
@@ -273,7 +278,8 @@ G.Motor = class {
     const m = this.c.modo;
     this.mide = m !== 'libre' && m !== 'reflejo';
     if (m === 'prueba' || m === 'eval') this.c.tope = this.c.tope || G.TOPE_MED;
-    if (m === 'velocidad') this.c.tope = G.VENT_VEL;
+    if (m === 'velocidad' && !this.c.v7) this.c.tope = G.VENT_VEL;   // v0.7: sin ventana de 30 min; cuenta toda la sesión
+    this.metaOk = false;
     this.t0 = t0; this.t = t0;
     this.vars = Object.assign({}, this.c.vars);
     this.fase = 'run'; this.faseAnt = null;
@@ -320,6 +326,7 @@ G.Motor = class {
     if (m === 'patron') return this.off < 0 ? G.REC_S : null;
     if (m === 'bloques') return null;
     if (this.r < this.rObj) return G.REC_S;
+    if (m === 'velocidad' && this.c.v7) return this.metaOk ? (this.r < G.TOPE ? G.VEL_S : null) : (this.r >= G.META_VEL ? G.META_S : G.VEL_S);
     if (m === 'velocidad') return this.vel120 ? null : (this.r >= G.META_VEL ? G.META_S : G.VEL_S);
     if ((m === 'prueba' || m === 'eval') && !this.cerrada) return G.RAMPA_S;
     if (m === 'reflejo' && this.r < G.TOPE) return G.REC_S;   // v2.5: Reflejo sube 5 con 5 min limpios (no mueve el mapa)
@@ -396,6 +403,12 @@ G.Motor = class {
     if (m === 'patron') { this.off = Math.min(0, this.off + G.PASO); this._marcaRitmo(); this._evento('sube'); return; }
     if (this.r < this.rObj) { this.r = Math.min(this.rObj, this.r + G.PASO); this._marcaRitmo(); this._evento('sube'); return; }
     if (m === 'reflejo') { if (this.r >= G.TOPE) return; this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); return; }
+    if (m === 'velocidad' && this.c.v7) {   // v0.7: +5 cada 5 min limpios; 15 min limpios a 100 = meta, y sigue subiendo hacia 120
+      if (this.sost.indexOf(this.r) < 0) this.sost.push(this.r);
+      if (!this.metaOk && this.r >= G.META_VEL) { this.metaOk = true; this._evento('meta'); }
+      if (this.r < G.TOPE) { this.r += G.PASO; this.rObj = this.r; this._marcaRitmo(); this._evento('sube'); }
+      return;
+    }
     if (m === 'velocidad') {
       if (!this.cerrada && this.sost.indexOf(this.r) < 0) this.sost.push(this.r);
       if (this.r >= G.META_VEL) { this.vel120 = true; if (!this.cerrada) this._cerrar({ motivo: 'meta', meta: true }); return; }   // v0.3: 15 min limpios a 100 = meta
@@ -460,7 +473,7 @@ G.Motor = class {
     }
     const abierta = this.mide && !this.cerrada;   // talón v0.2: cerrada la medición, el tipo 2 ya no baja el ritmo
     if (m === 'patron') { if (abierta) this.off -= G.PASO; }
-    else if (m !== 'reflejo' && m !== 'bloques' && abierta) {
+    else if (m !== 'reflejo' && m !== 'bloques' && !(m === 'velocidad' && this.c.v7) && abierta) {   // v0.7: en la sesión única el tipo 2 nunca baja
       this.r = Math.max(G.MIN, this.r - G.PASO);
       if (preEtapa) { this.rObj = this.r; this.e = this.etapa < this.c.pre.length ? this.c.pre[this.etapa] : this.c.e; }
     }
@@ -519,6 +532,7 @@ G.Motor = class {
     if (this.fase === 'fin') return;
     const enE = this.enfrEstado(); if (enE) this._cierraEnfr(enE.ciclo, false, true);
     if (this.fase === 'pausa') { this.pausasS += (this.t - this.pausaIni) / 1000; this.pausaIni = null; }
+    if (this.c.modo === 'velocidad' && this.c.v7 && !this.cerrada) this._cerrar({ motivo: 'fin', meta: this.metaOk });   // v0.7: se mide la sesión completa
     this.fase = 'fin'; this.fin = motivo || 'manual';
     this._evento('fin', { motivo: this.fin });
   }
@@ -761,7 +775,7 @@ G.config = function (st) {
       const r0 = G.clampV((st.maxE4Prev == null ? 20 : st.maxE4Prev - 20) - b5);
       return Object.assign(base, { modo: 'prueba', e: 'E4', pre: ['E1', 'E2', 'E3'], r0: r0 });
     }
-    case 'velocidad': return Object.assign(base, { modo: 'velocidad', e: 'E4', r0: G.clampV(st.vel.arranque) });
+    case 'velocidad': return Object.assign(base, { modo: 'velocidad', e: 'E4', r0: G.clampV(st.vel.arranque), v7: true });   // v0.7: sesión única
     case 'eval': {
       const e = G.ordenEval(st.ruta)[st.evalIdx];
       const ref = (e === 'E5' || e === 'E3') ? E4 - 20 : (e === 'E2' ? st.max.E3 - 10 : st.max.E2 - 10);
@@ -795,7 +809,7 @@ G.motivoFallo = function (r) {
   if (r.resultado === 'fallo' && M.motivo === 't2max') return '11 tipos 2';
   if (r.resultado === 'fallo' && M.motivo === 't2bloques') return 'más de ' + G.BLQ_T2 + ' tipos 2 (' + M.n2 + ')';
   if (r.resultado === 'fallo' && M.motivo === 'tope') return 'no completaste el objetivo en 60 min (' + M.pulsos + ' de ' + M.objetivo + ')';
-  if (r.resultado === 'fallo') return 'ningún tramo de 5 min limpios a ' + M.arranque;
+  if (r.resultado === 'fallo') return 'ningún tramo de 5 min limpios' + (M.arranque != null ? ' a ' + M.arranque : '');
   return '';
 };
 G.reconstruir = function (sesiones, disp, ahora) {
@@ -877,7 +891,7 @@ G.reconstruir = function (sesiones, disp, ahora) {
         ev(t, 'Velocidad E4: ¡meta! ' + G.META_VEL + '/min sostenido 15 min limpios.', 'sube'); aEval(t);
       } else if (r.resultado === 'sube') {
         st.vel.arranque = Math.min(G.META_VEL, M.best); st.vel.sinSubir = 0;
-        ev(t, 'Velocidad E4: sostuviste ' + M.best + ' (10 min limpios). La próxima arrancas ahí.', 'sube');
+        ev(t, 'Velocidad E4: sostuviste ' + M.best + ' (5 min limpios). La próxima arrancas ahí.', 'sube');
       } else if (r.resultado === 'fallo') {
         st.vel.sinSubir++;
         if (st.vel.sinSubir >= G.FALLOS) {
@@ -1096,7 +1110,7 @@ G.camino = function (sesiones, pc, ahora) {
 G.puede = function (tipo, st, sesiones, sem, ahora) {
   ahora = ahora || Date.now();
   if (st && st.fin) return { ok: false, motivo: 'Completaste el juego.' };
-  const ht = G.hoyToca(sesiones, ahora), nom = { oficial: 'la Oficial', reflejo: 'el Reflejo' };
+  const ht = G.hoyToca(sesiones, ahora), nom = { oficial: 'la sesión', reflejo: 'el Reflejo' };
   const aviso = sem && sem.color !== 'verde' ? 'Semáforo ' + sem.color + (sem.motivos.length ? ': ' + sem.motivos.join(', ') : '') + '. Decide tú si entrenas.' : '';
   if (ht.toca === 'hecho') return { ok: false, motivo: 'Hoy ya entrenaste. Lo siguiente: ' + nom[ht.sig] + ' el ' + G.fechaTxt(ht.fechaSig) + '.' };
   if (ht.toca === 'descanso') return { ok: false, motivo: 'Hoy es descanso. Lo siguiente: ' + nom[ht.sig] + ' el ' + G.fechaTxt(ht.fechaSig) + '.' };
@@ -1120,7 +1134,7 @@ const PRUEBA = /[?&]prueba=1/.test(location.search);   // solo para las pruebas 
 const f1 = x => x == null ? '—' : (Math.round(x * 10) / 10).toLocaleString('es-DO');
 const hoyKey = () => G.diaKey(Date.now());
 const AJ_DEF = { vol: { general: 90, metro: 70, frases: 90 }, pacer: { inh: 4.8, exh: 7.2 }, verDatos: true, retraso: 0 };
-const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false }, audios: {}, activa: null, prep: null, tmp: {}, desc: new Set(), pc: null, fh: {}, hv: new Set(), instalada: false, permLog: [], instalar: null };
+const A = { vista: 'inicio', aj: JSON.parse(JSON.stringify(AJ_DEF)), ses: [], st: null, lect: { h: null, ok: false, datos: null }, dir: { h: null, ok: false, estado: null, err: "" }, enDir: null, calFallos: [], audios: {}, activa: null, prep: null, tmp: {}, desc: new Set(), pc: null, fh: {}, hv: new Set(), instalada: false, permLog: [], instalar: null };
 let equipo = '';
 if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['model']).then(v => { equipo = v.model || ''; }).catch(() => { });
 
@@ -1242,11 +1256,14 @@ const DIR = {
   /* la carpeta manda: lo que haya ahí entra al historial (por id) */
   async leer() {
     if (!A.dir.h || !(await DIR.permiso(false))) return 0;
-    let n = 0;
-    for await (const [nm, h] of A.dir.h.entries()) {
-      if (h.kind !== 'file' || !/^gdbt-sesion_.*\.json$/i.test(nm)) continue;
-      try { const s = JSON.parse(await (await h.getFile()).text()); if (G.esV4(s) && !A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { }
-    }
+    let n = 0; const ids = new Set();
+    try {   // v0.7: si la carpeta se movió o se borró, se anota y el Inicio avisa (antes la app se quedaba a medias)
+      for await (const [nm, h] of A.dir.h.entries()) {
+        if (h.kind !== 'file' || !/^gdbt-sesion_.*\.json$/i.test(nm)) continue;
+        try { const s = JSON.parse(await (await h.getFile()).text()); if (!G.esV4(s)) continue; ids.add(s.id); if (!A.ses.some(x => x.id === s.id) && !A.desc.has(s.id)) { await DB.put('ses', s); A.ses.push(s); n++; } } catch (e) { }
+      }
+      A.dir.estado = 'ok'; A.dir.err = ''; A.enDir = ids;
+    } catch (e) { A.dir.estado = e && e.name === 'NotFoundError' ? 'movida' : 'error'; A.dir.err = e ? e.name + ': ' + e.message : ''; A.enDir = null; }
     if (n) recalcular();
     return n;
   },
@@ -1254,11 +1271,26 @@ const DIR = {
     if (!A.dir.h || !(await DIR.permiso(true))) return false;
     try { await A.dir.h.removeEntry(nombre); return true; } catch (e) { return false; }
   },
-  async escribir(nombre, texto) {
-    if (!A.dir.h || !(await DIR.permiso(true))) return false;
-    try { const f = await A.dir.h.getFileHandle(nombre, { create: true }), w = await f.createWritable(); await w.write(texto); await w.close(); return true; } catch (e) { return false; }
+  /* v0.7: devuelve { ok, motivo, det } para decir por qué no se pudo (carpeta movida, permiso, otro error) */
+  async escribir(nombre, texto, id) {
+    if (!A.dir.h) return { ok: false, motivo: 'sinCarpeta' };
+    let p;
+    try { p = await A.dir.h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await A.dir.h.requestPermission({ mode: 'readwrite' }); }
+    catch (e) { A.dir.ok = false; return { ok: false, motivo: 'permiso', det: e.name + ': ' + e.message }; }
+    if (p !== 'granted') { A.dir.ok = false; return { ok: false, motivo: 'permiso', det: 'Chrome respondió «' + (nomPerm[p] || p) + '»' }; }
+    A.dir.ok = true;
+    try {
+      const f = await A.dir.h.getFileHandle(nombre, { create: true }), w = await f.createWritable(); await w.write(texto); await w.close();
+      A.dir.estado = 'ok'; A.dir.err = ''; if (id && A.enDir) A.enDir.add(id);
+      return { ok: true };
+    } catch (e) {
+      const m = e.name === 'NotFoundError' ? 'movida' : (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'permiso' : 'error';
+      if (m === 'movida') { A.dir.estado = 'movida'; A.dir.err = e.name + ': ' + e.message; }
+      return { ok: false, motivo: m, det: e.name + ': ' + e.message };
+    }
   }
 };
+const MOTIVO_DIR = { sinCarpeta: 'no hay carpeta de sesiones elegida', permiso: 'Chrome no dio permiso para escribir en la carpeta', movida: 'la carpeta ya no existe donde estaba (¿la moviste, la renombraste o MEGA la cambió?)', error: 'hubo un error al escribir' };
 function descargar(nombre, texto) {
   const u = URL.createObjectURL(new Blob([texto], { type: 'application/json' })), a = document.createElement('a');
   a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 15000);
@@ -1326,7 +1358,7 @@ const SES = {
   rel: () => performance.now() - SES.s.base,
   empezar(prep) {
     const seed = (Math.random() * 4294967295) >>> 0, cfg = Object.assign({}, prep.cfg, { cicloS: A.aj.pacer.inh + A.aj.pacer.exh });
-    SES.s = { cfg: cfg, tipo: prep.tipo, seed: seed, inicioEpoch: Date.now(), base: performance.now(), acts: [], pulsos: [], huecos: [], resp: prep.resp, vars: prep.vars,
+    SES.s = { cfg: cfg, tipo: prep.tipo, seed: seed, inicioEpoch: Date.now(), base: performance.now(), acts: [], pulsos: [], huecos: [], resp: prep.resp, vars: prep.vars, cal: prep.cal || null, aviso30: false,
       id: 'gdbt-' + Date.now().toString(36) + '-' + seed.toString(36).slice(0, 4), ultGuardado: 0, ocultoDesde: null, faseAnt: 'run', fin: false };
     SES.s.motor = SES.motorDe(cfg, seed);
     SES.arrancar();
@@ -1381,10 +1413,20 @@ const SES = {
     if (s.faseAnt !== m.fase) SES.pintar();
     s.faseAnt = m.fase;
     while (m.avisos.length) SES.avisoMotor(m.avisos.shift());
+    if (!s.aviso30 && m.seg() >= G.AVISO_S && m.fase !== 'pausa') SES.aviso30();
     AU.progAire();
     SES.datos();
     if (m.fase === 'fin') { SES.cerrar(); return; }
     if (performance.now() - s.ultGuardado > 2000) SES.guardarActiva();
+  },
+  /* v0.7: a los 30 min avisa (voz y vibración) y queda la marca en pantalla; no corta la sesión */
+  aviso30() {
+    const s = SES.s; s.aviso30 = true;
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) { }
+    if (AU.ctx) AU.tono(660, AU.ctx.currentTime + 0.05, 0.25, 'aviso', 0.5);
+    setTimeout(() => AU.decir('Pasaste los 30 minutos. Puedes seguir.'), 350);
+    const d = $('sAviso'); if (d) d.hidden = false;
+    SES.guardarActiva();
   },
   /* la E que toca brilla con cada clic (con el retraso de los audífonos) */
   destello(enMs, e) {
@@ -1451,7 +1493,7 @@ const SES = {
   async guardarActiva() {
     const s = SES.s; if (!s) return; s.ultGuardado = performance.now();
     const o = { v: 2, id: s.id, cfg: s.cfg, tipo: s.tipo, seed: s.seed, inicioEpoch: s.inicioEpoch, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos,
-      resp: s.resp, vars: s.vars, ultimo: Math.round(SES.rel()), ultimoEpoch: Date.now(), enfrN: s.motor.enfrN };
+      resp: s.resp, vars: s.vars, cal: s.cal, aviso30: s.aviso30, ultimo: Math.round(SES.rel()), ultimoEpoch: Date.now(), enfrN: s.motor.enfrN };
     try { await DB.put('kv', o, 'activa'); } catch (e) { }
   },
   /* rehace la sesión guardada: el motor se reconstruye con las mismas acciones; el hueco entra como pausa */
@@ -1460,7 +1502,7 @@ const SES = {
     for (const a of o.acts) { if (a.k === 't2') m.tipo2(a.t); else if (a.k === 'seFue') m.seFue(a.t); else if (a.k === 'pausa') m.pausa(a.t); else if (a.k === 'terminar') m.terminar('manual', a.t); }
     if (m.fase !== 'fin') m.avanzar(o.ultimo);
     const s = SES.s = { cfg: o.cfg, tipo: o.tipo, seed: o.seed, inicioEpoch: o.inicioEpoch, acts: o.acts.slice(), pulsos: o.pulsos || [], huecos: o.huecos || [], resp: o.resp, vars: o.vars,
-      id: o.id, motor: m, ultGuardado: 0, ocultoDesde: null, faseAnt: m.fase, fin: false, recuperada: true };
+      id: o.id, motor: m, ultGuardado: 0, ocultoDesde: null, faseAnt: m.fase, fin: false, recuperada: true, cal: o.cal || null, aviso30: !!o.aviso30 || m.seg() >= G.AVISO_S };
     const hueco = Math.max(0, Date.now() - o.ultimoEpoch), ahora = o.ultimo + hueco;
     s.base = performance.now() - ahora;
     if (m.fase !== 'fin') {
@@ -1503,7 +1545,7 @@ const SES = {
     const s = SES.s;
     const o = { app: 'GDBT', v: 1, version: G.VERSION, id: s.id, tipo: s.tipo, inicio: new Date(s.inicioEpoch).toISOString(), fin: new Date().toISOString(), equipo: equipo,
       cfg: s.cfg, ctx: { key: s.cfg.key || null }, vars: s.vars, resp: s.resp, ajustes: { pacer: A.aj.pacer, retraso: A.aj.retraso },
-      res: s.res.res, final: final, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos, quitados: s.quitados || 0 };
+      res: s.res.res, final: final, acts: s.acts, pulsos: s.pulsos, huecos: s.huecos, quitados: s.quitados || 0, cal: s.cal || null };
     return { nombre: SES.nombreDe(s.inicioEpoch), o: o };
   },
   async guardar(final) {
@@ -1511,12 +1553,12 @@ const SES = {
     const { nombre, o } = SES.archivo(final), txt = JSON.stringify(o);
     await DB.put('ses', o); A.ses = A.ses.filter(x => x.id !== o.id).concat([o]); recalcular();
     await marcarVistos(HS);
-    const enCarpeta = await DIR.escribir(nombre, txt);
-    if (!enCarpeta) descargar(nombre, txt);
+    const w = await DIR.escribir(nombre, txt, o.id);
     await DB.del('kv', 'activa');
     SES.s = null; A.activa = null;
-    A.tmp.guardada = enCarpeta ? 'Guardada en la carpeta: ' + nombre : 'Descargada: ' + nombre + ' (Descargas)';
-    A.vista = 'listo'; render();
+    if (w.ok) { A.tmp.guardada = 'Guardada en la carpeta: ' + nombre; A.vista = 'listo'; render(); return; }
+    A.tmp.fallo = { nombre: nombre, id: o.id, motivo: w.motivo, det: w.det || '' };   // v0.7: ya está en el teléfono; falta la carpeta
+    A.vista = 'falloGuardar'; render();
   },
   /* Quitar un enfriamiento (un tipo 2 marcado por un roce): se borra ese tipo 2 y su «Se fue», y la sesión se rehace
      con el mismo motor y la misma semilla. El ritmo, los pulsos, el Combustible y el n/10 se recalculan. */
@@ -1553,7 +1595,7 @@ async function descartarGuardada(id) {
    PANTALLAS
    ===================================================================== */
 function render() {
-  const v = A.vista, R = { listo: vListo, inicio: vInicio, preparar: vPreparar, cuenta: vCuenta, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido, mapa: vMapa, hitos: vHitos }[v] || vInicio;
+  const v = A.vista, R = { cal: vCal, falloGuardar: vFalloGuardar, listo: vListo, inicio: vInicio, preparar: vPreparar, cuenta: vCuenta, sesion: vSesion, final: vFinal, historial: vHistorial, ajustes: vAjustes, sonido: vSonido, mapa: vMapa, hitos: vHitos }[v] || vInicio;
   document.body.className = 'v-' + v;
   $('app').innerHTML = R();
   if (v === 'sesion') montarSesion();
@@ -1566,7 +1608,9 @@ function boton(txt, act, cls, extra) { return '<button class="btn ' + (cls || ''
    la sesión pasa a la noche (desde las 18:00); en la noche, con dolor, pasa al día siguiente. */
 const PUERTA = !PRUEBA || /[?&]puerta=1/.test(location.search);
 const NOCHE_H = 18;
+const CAL = !PRUEBA || /[?&]cal=1/.test(location.search);   // v0.7: calentamiento medido (las pruebas automáticas lo saltan salvo con &cal=1)
 function puertaHoy() {
+  if (A.calFallo && A.calFallo.dia === hoyKey()) return { ok: false, motivo: 'El calentamiento pasó de 5 min: la sesión pasa a mañana.' };
   if (!PUERTA) return { ok: true };
   const H = LECT.hoy(), hoy = hoyKey(), dm = A.dolorDia && A.dolorDia.dia === hoy ? A.dolorDia : null, dn = A.dolorNoche && A.dolorNoche.dia === hoy ? A.dolorNoche : null;
   if (!H || !H.vfc) return { ok: false, motivo: 'Sin la lectura de hoy en Respiración no hay sesión.' + (A.lect.h && A.lect.ok ? ' Si ya la hiciste, toca «Releer lecturas».' : ''), releer: true };
@@ -1594,8 +1638,9 @@ function vInicio() {
       + boton('Terminar y guardar lo que hay', 'recCerrar'), 'warn-card'));
   }
   h.push(tarjetaAcceso());
+  if (A.dir.h && (A.dir.estado === 'movida' || A.dir.estado === 'error')) h.push(tarjeta('La carpeta de sesiones no responde', '<div class="meta">' + (A.dir.estado === 'movida' ? esc(MOTIVO_DIR.movida) : 'Error al leerla: ' + esc(A.dir.err)) + '. Elígela antes de empezar, o la sesión quedará solo en el teléfono.</div>' + boton('Elegir carpeta de sesiones', 'dirElegir', 'acc'), 'warn-card'));
   const ht = G.hoyToca(A.ses, Date.now());
-  const nomT = { oficial: 'Oficial', reflejo: 'Reflejo', tolerancia: 'Reflejo' };
+  const nomT = { oficial: 'Sesión', reflejo: 'Reflejo', tolerancia: 'Reflejo' };
   let tx = ht.toca === 'hecho' ? 'Hoy ya hiciste: ' + (nomT[ht.hecho] || ht.hecho) + '. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + G.fechaTxt(ht.fechaSig) + '.' : ht.toca === 'descanso' ? 'Hoy toca descanso. Lo siguiente: ' + (nomT[ht.sig] || ht.sig) + ' el ' + G.fechaTxt(ht.fechaSig) + '.' : 'Hoy toca: <b>' + (nomT[ht.toca] || ht.toca) + '</b>' + (ht.atraso ? ' (con ' + ht.atraso + ' día' + (ht.atraso > 1 ? 's' : '') + ' de atraso: todo se corre)' : '') + '.';
   if (ht.molestia) tx += '<div class="warn">Ojo: ' + esc(ht.molestia) + '. Decide tú si entrenas.</div>';
   h.push(tarjeta('Hoy toca', '<div class="meta">' + tx + '</div>'));
@@ -1622,8 +1667,8 @@ function vInicio() {
     if (!pz.ok) { pO = pO.ok ? { ok: false, motivo: pz.motivo } : pO; pR = pR.ok ? { ok: false, motivo: pz.motivo } : pR; if (pz.releer && A.lect.h) h.push(boton('Releer lecturas', 'lectPermiso', 'sm')); }
     else if (pz.motivo) { if (pO.ok) pO = { ok: true, motivo: pz.motivo + (pO.motivo ? ' ' + pO.motivo : '') }; if (pR.ok) pR = { ok: true, motivo: pz.motivo + (pR.motivo ? ' ' + pR.motivo : '') }; }
   }
-  h.push('<div class="fila3">' + boton('Oficial', 'prepOficial', pO.ok ? 'acc' : '', pO.ok ? '' : ' disabled') + boton('Reflejo', 'prepReflejo', pR.ok ? 'acc' : '', pR.ok ? '' : ' disabled') + '</div>');
-  const mot = pO.ok ? pO.motivo : pR.ok ? pR.motivo : pO.motivo;
+  h.push(boton('Sesión', 'prepOficial', pO.ok ? 'acc' : '', pO.ok ? '' : ' disabled'));   // v0.7: sesión única (el Reflejo ya no está en el calendario)
+  const mot = pO.motivo;
   if (mot) h.push('<div class="meta warn">' + esc(mot) + '</div>');
   if (!A.dir.h) h.push('<div class="meta">Las sesiones se descargan a Descargas. Para guardarlas directo en tu carpeta de MEGA: Ajustes → Carpeta de sesiones.</div>');
   return h.join('');
@@ -1635,7 +1680,7 @@ function descBloques(c) {
   return (c.est === 'TEC' ? 'Técnica' : 'Resistencia') + ': 20 min al ' + c.bloques[0].p + ' % de cada E · ' + c.bloques.map(b => b.e + ' ' + b.r).join(' · ') + ' (' + G.mmss(c.bloques[0].s) + ' cada una). Pasa con 2 tipos 2 o menos.';
 }
 function descCfg(c) {
-  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', bloques: descBloques(c), velocidad: 'Velocidad E4 (5 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: la E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos', reflejo: 'Reflejo' }[c.modo] || c.modo;
+  const m = { prueba: 'Prueba inicial: E1, E2 y E3 (5 min limpios cada una) y después E4 subiendo de 5 en 5', bloques: descBloques(c), velocidad: c.v7 ? 'Velocidad E4: +5 cada 5 min limpios; el tipo 2 no baja' : 'Velocidad E4 (5 min limpios → +5)', eval: 'Evaluación ' + c.e + ': sube de 5 en 5 hasta el tipo 2', patron: c.pat === 'VOL' ? 'Volumen: ' + c.obj + ' pulsos' : c.pat === 'R' ? 'Random: la E cambia al azar · objetivo ' + c.obj + ' pulsos' : c.pat + ': ' + G.W[c.pat] + ' en E1 y 1 en E4 · objetivo ' + c.obj + ' pulsos', reflejo: 'Reflejo' }[c.modo] || c.modo;
   return m + (c.r0 ? ' · arranca a ' + c.r0 + '/min' : '') + (c.vel ? ' · velocidades ' + Object.keys(c.vel).map(k => k + ' ' + c.vel[k]).join(', ') : '');
 }
 function prepDe(tipo) {
@@ -1646,8 +1691,8 @@ function prepDe(tipo) {
 }
 function vPreparar() {
   const P = A.prep, c = P.cfg, h = [];
-  h.push('<h1>' + (P.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + '</h1>');
-  if (P.tipo === 'oficial') h.push(tarjeta(esc(G.nombreEst(A.st)), '<div class="meta">' + esc(G.lugar(A.st)) + '</div><div class="meta">' + descCfg(c) + '</div><div class="meta">Cerrada la medición, el tipo 2 ya no baja el ritmo.</div>'));
+  h.push('<h1>' + (P.tipo === 'oficial' ? 'Sesión' : 'Reflejo') + '</h1>');
+  if (P.tipo === 'oficial') h.push(tarjeta(esc(G.nombreEst(A.st)), '<div class="meta">' + esc(G.lugar(A.st)) + '</div><div class="meta">' + descCfg(c) + '</div>' + (c.v7 ? '<div class="meta">El tipo 2 nunca baja la velocidad. Cuenta toda la sesión.</div>' : '')));
   else h.push(tarjeta('Ritmo y recorrido', '<div class="meta">El ritmo no baja con el tipo 2 y sube 5 con 5 min limpios. No mueve el mapa.</div>'
     + '<div class="fila3">' + boton('−5', 'vel:-5', 'sm') + '<div class="big">' + c.r0 + '/min</div>' + boton('+5', 'vel:5', 'sm') + '</div>'
     + '<div class="chips">' + G.ENTRADAS.map(e => '<button class="chip' + (c.e === e ? ' on' : '') + '" data-act="setE:' + e + '">' + e + ' · ' + TECHO_TXT[e] + '</button>').join('') + '</div>'));
@@ -1657,8 +1702,8 @@ function vPreparar() {
   h.push(mezclador());
   const faltan = Object.keys(FRASES).filter(k => !A.audios[k]);
   if (faltan.length) h.push('<div class="meta warn">Sin grabación: ' + faltan.map(k => FRASES[k].toLowerCase()).join(', ') + '. Puedes cargarlas en «Sonido y frases».</div>');
-  h.push('<div class="meta">Meta: al menos ' + G.META_ENFR + ' enfriamientos. Un toque = tipo 2 · un toque en el enfriamiento = «Se fue» · botón azul ■ arriba a la derecha = terminar.</div>');
-  h.push(boton('Empezar (5 s para colocarte)', 'empezar', 'acc') + boton('Volver', 'ver:inicio'));
+  h.push('<div class="meta">Meta: al menos ' + G.META_ENFR + ' enfriamientos. Aviso a los ' + (G.AVISO_S / 60) + ' min (puedes seguir). Un toque = tipo 2 · un toque en el enfriamiento = «Se fue» · botón azul ■ arriba a la derecha = terminar.</div>');
+  h.push(boton(CAL ? 'Empezar calentamiento' : 'Empezar (5 s para colocarte)', 'empezar', 'acc') + boton('Volver', 'ver:inicio'));
   return h.join('');
 }
 function mezclador() {
@@ -1674,7 +1719,7 @@ async function cuentaYEmpezar() {
   if (A.vista === 'cuenta') SES.empezar(A.prep);
 }
 function vSesion() {
-  return '<div id="ses"><div id="sDatos"></div><div id="sBloque"></div>'
+  return '<div id="ses"><div id="sDatos"></div><div id="sAviso"' + (SES.s && SES.s.aviso30 ? '' : ' hidden') + '>Pasaste los ' + (G.AVISO_S / 60) + ' min · puedes seguir</div><div id="sBloque"></div>'
     + '<div id="sLista">' + G.ENTRADAS.map(e => '<div class="erow" id="e_' + e + '"><b>' + e + '</b><span>' + TECHO_TXT[e] + '</span></div>').join('') + '</div>'
     + '<div id="sEnfr" hidden><div class="sTit">Enfriamiento</div><div id="sNumE"></div><div class="barraV"><div id="sBarra"></div></div><div id="sResp"></div><div id="sFase"></div><div class="sTxt">Toca cuando baje la sensación («Se fue»)</div></div>'
     + '<div class="sAyuda">Toca la pantalla: tipo 2</div>'
@@ -1702,6 +1747,7 @@ function vFinal() {
   let t = '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + (nomRes[r.resultado] || r.resultado) + (r.fin && r.fin !== 'manual' ? ' (' + ({ pausa: 'pausa de más de 5 min', cortada: 'cortada' }[r.fin] || r.fin) + ')' : '') + '</div>';
   if (r.med) { const m = r.med; t += '<div class="meta">' + (m.techo != null ? 'Techo de E4: ' + m.techo : m.max != null ? 'Máximo: ' + m.max : m.best != null ? 'Sostuviste: ' + m.best : m.objetivo ? 'Pulsos: ' + m.pulsos + ' de ' + m.objetivo : '') + '</div>'; }
   t += '<div class="meta">' + r.total.pulsos + ' pulsos · Combustible: <b>' + r.comb + '</b></div>';
+  if (s.cal) t += '<div class="meta">Calentamiento: ' + G.mmss(s.cal.s) + '</div>';
   h.push(tarjeta('Resultado', t));
   const E = (r.enfrs || []).filter(e => e.s != null), M = r.metaEnfr;
   h.push(tarjeta('Enfriamientos: ' + M.hechos + '/' + M.meta + (M.ok ? ' ✓' : ''),
@@ -1713,6 +1759,51 @@ function vFinal() {
     + '<label class="lbl">Nota<textarea id="fNota" rows="2">' + esc(A.tmp.nota || '') + '</textarea></label>'));
   h.push(boton('Guardar sesión', 'guardarSes', 'acc', A.tmp.dolor == null ? ' disabled' : '') + boton('Descartar (no se guarda)', 'descartarSes'));
   return h.join('');
+}
+/* v0.7: calentamiento medido. Sin metrónomo; termina con «Listo». Si llega a 5 min, la sesión pasa a mañana */
+function vCal() {
+  const ult = calHist().filter(x => x.ok).pop();
+  return '<div class="listo"><div class="sub">Calentamiento</div><div class="meta">Sin metrónomo. Toca «Listo» cuando estés caliente.</div><div class="big2" id="calT">0:00</div>'
+    + '<div class="meta">Tope ' + G.mmss(G.CAL_MAX) + ' · pasado eso, la sesión pasa a mañana' + (ult ? ' · última vez: ' + G.mmss(ult.s) : '') + '</div></div>'
+    + boton('Listo', 'calListo', 'acc big3') + boton('Cancelar (no cuenta)', 'calCancelar');
+}
+function calHist() {   // calentamientos: los de las sesiones y los que pasaron de 5 min
+  const L = A.ses.filter(s => s.cal && s.cal.s != null).map(s => ({ t: Date.parse(s.inicio), s: s.cal.s, ok: true }));
+  (A.calFallos || []).forEach(f => L.push({ t: f.t, s: G.CAL_MAX, ok: false }));
+  return L.sort((a, b) => a.t - b.t);
+}
+function empezarCal() {
+  A.vista = 'cal'; render(); WL.pedir();
+  const t0 = Date.now(); A.calT0 = t0; clearInterval(A.calTm);
+  A.calTm = setInterval(async () => {
+    if (A.vista !== 'cal' || A.calT0 !== t0) { clearInterval(A.calTm); return; }
+    const seg = (Date.now() - t0) / 1000, d = $('calT'); if (d) d.textContent = G.mmss(Math.min(seg, G.CAL_MAX));
+    if (seg >= G.CAL_MAX) {
+      clearInterval(A.calTm); A.calT0 = null; WL.soltar();
+      A.calFallo = { dia: hoyKey(), t: Date.now() }; A.calFallos = (A.calFallos || []).concat([{ t: t0, s: G.CAL_MAX }]);
+      try { await DB.put('kv', A.calFallo, 'calFallo'); await DB.put('kv', A.calFallos, 'calFallos'); } catch (e) { }
+      AU.pip(3, 700); aviso('El calentamiento pasó de 5 min: la sesión pasa a mañana.', 8000);
+      A.vista = 'inicio'; render();
+    }
+  }, 250);
+}
+function vFalloGuardar() {
+  const f = A.tmp.fallo || {};
+  return '<h1>No se guardó en la carpeta</h1>' + tarjeta('Por qué', '<div class="warn">' + esc(MOTIVO_DIR[f.motivo] || f.motivo) + '.</div>' + (f.det ? '<div class="meta">Detalle: ' + esc(f.det) + '</div>' : '')
+    + '<div class="meta">La sesión ya está guardada en el teléfono (Historial). Falta la copia en tu carpeta: ' + esc(f.nombre || '') + '</div>', 'warn-card')
+    + boton('Elegir la carpeta otra vez y guardar', 'reGuardar', 'acc') + boton('Descargar', 'descFallo')
+    + '<div class="meta">Si la descargas o sales, en el Historial queda «Guardar en la carpeta» para hacerlo después.</div>' + boton('Seguir sin la carpeta', 'falloSeguir');
+}
+async function guardarEnCarpeta(id, avisar) {
+  const s = A.ses.find(z => z.id === id); if (!s) return { ok: false, motivo: 'error', det: 'no está en el teléfono' };
+  let nombre = SES.nombreDe(Date.parse(s.inicio));
+  try {   // si ya hay un archivo con ese nombre y es otra sesión (p. ej. la original de una corregida), no se pisa
+    const h = await A.dir.h.getFileHandle(nombre), o = JSON.parse(await (await h.getFile()).text());
+    if (o && o.id && o.id !== s.id) nombre = nombre.replace(/\.json$/, '_' + s.id.slice(-6) + '.json');
+  } catch (e) { }
+  const w = await DIR.escribir(nombre, JSON.stringify(s), s.id);
+  if (avisar) aviso(w.ok ? 'Guardada en la carpeta: ' + nombre : 'No se pudo: ' + (MOTIVO_DIR[w.motivo] || w.motivo) + (w.det ? ' (' + w.det + ')' : ''), 8000);
+  return Object.assign({ nombre: nombre }, w);
 }
 function vListo() {
   return '<div class="listo"><div class="meta">' + esc(A.tmp.guardada || '') + '</div><div class="sub">Sublima esa energía</div><div class="big2">Ve a Respiración</div><div class="meta">Abre tu app de Respiración desde su acceso directo.</div></div>' + boton('Volver al inicio', 'irInicio');
@@ -1925,6 +2016,8 @@ function vHistorial() {
   const S = A.ses.slice().sort((a, b) => a.inicio < b.inicio ? -1 : 1), d = s => fechaCorta(Date.parse(s.inicio));
   const V = S.filter(s => s.tipo === 'oficial' && s.cfg && (s.cfg.modo === 'velocidad' || s.cfg.modo === 'prueba'));
   h.push(grafico('Velocidad E4', V.map(d), [{ n: 'Arranque', c: '#6b7280', dash: true, v: V.map(s => s.cfg.modo === 'velocidad' ? s.res.med && s.res.med.arranque : null) }, { n: 'Sostenida 10 min', c: '#e8e8e8', v: V.map(s => s.res.med ? (s.cfg.modo === 'prueba' ? s.res.med.techo : s.res.med.best) : null) }], { min: 0 }));
+  const CH = calHist();
+  if (CH.length) h.push(grafico('Calentamiento (min)', CH.map(x => fechaCorta(x.t)), [{ n: 'Tiempo', c: '#e8e8e8', v: CH.map(x => x.ok ? Math.round(x.s / 6) / 10 : null) }, { n: 'Pasó de 5 min', c: '#ff6b6b', v: CH.map(x => x.ok ? null : 5) }, { n: 'Tope', c: '#6b7280', dash: true, v: CH.map(() => G.CAL_MAX / 60) }], { min: 0, nota: 'si baja, calientas más rápido' }));
   h.push(grafico('Enfriamientos por sesión', S.map(d), [{ n: 'Enfriamientos', c: '#e8e8e8', v: S.map(s => s.res.total.enfr) }, { n: 'Meta', c: '#6b7280', dash: true, v: S.map(() => G.META_ENFR) }], { min: 0 }));
   h.push(grafico('Tipos 2 y minutos de enfriamiento', S.map(d), [{ n: 'Tipos 2', c: '#e8a87c', v: S.map(s => s.res.total.n2) }, { n: 'Min de enfriamiento', c: '#7fb6d9', v: S.map(s => Math.round(s.res.total.enfrS / 6) / 10) }], { min: 0 }));
   const ES = S.map(s => { const E = (s.res.enfrs || []).filter(e => e.s != null); const cs = E.map(e => e.ciclo).filter(x => x != null), vs = E.map(e => e.vuelta).filter(x => x != null); return { c: cs.length ? Math.round(cs.reduce((a, b) => a + b, 0) / cs.length * 10) / 10 : null, v: vs.length ? Math.round(vs.reduce((a, b) => a + b, 0) / vs.length) : null }; });
@@ -1937,8 +2030,10 @@ function vHistorial() {
   if (!L.length) h.push('<div class="meta">Todavía no hay sesiones.</div>');
   L.forEach(s => {
     const r = s.res;
-    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? 'Oficial' : 'Reflejo') + (s.version ? ' <span class="ver">' + esc(s.version) + '</span>' : ''),
-      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + r.total.enfr + '/' + G.META_ENFR + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + '</div>'
+    const fuera = A.enDir && !A.enDir.has(s.id);   // v0.7: la sesión no está en la carpeta (se descargó o falló el guardado)
+    h.push(tarjeta(new Date(s.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (s.tipo === 'oficial' ? (s.cfg && s.cfg.v7 ? 'Sesión' : 'Oficial') : 'Reflejo') + (s.version ? ' <span class="ver">' + esc(s.version) + '</span>' : ''),
+      '<div class="meta">' + G.mmss(r.total.seg) + ' · ' + r.resultado + ' · ' + r.total.enfr + '/' + ((r.metaEnfr && r.metaEnfr.meta) || G.META_ENFR) + ' enfr · Combustible ' + r.comb + (s.final && s.final.dolor != null ? ' · dolor ' + s.final.dolor : '') + (s.cal ? ' · calentamiento ' + G.mmss(s.cal.s) : '') + '</div>'
+      + (fuera ? '<div class="warn">No está en la carpeta de sesiones.</div>' + boton('Guardar en la carpeta', 'guardarDir:' + s.id, 'sm acc') : '')
       + boton('Descargar', 'desc:' + s.id, 'sm') + boton('Descartar', 'descartar:' + s.id, 'sm danger')));
   });
   return h.join('');
@@ -1982,7 +2077,20 @@ document.addEventListener('click', async ev => {
     case 'setE': A.prep.cfg.e = x; render(); break;
     case 'var': if (!A.prep.fijas) { A.prep.vars[x] = !A.prep.vars[x]; A.prep.cfg.vars = Object.assign({}, A.prep.vars); } render(); break;
     case 'prob': probarSonido(x); break;
-    case 'empezar': cuentaYEmpezar(); break;
+    case 'empezar': if (CAL && A.prep && A.prep.tipo === 'oficial') empezarCal(); else cuentaYEmpezar(); break;
+    case 'calListo': if (A.calT0) { A.prep.cal = { s: Math.round((Date.now() - A.calT0) / 100) / 10 }; A.calT0 = null; clearInterval(A.calTm); cuentaYEmpezar(); } break;
+    case 'calCancelar': A.calT0 = null; clearInterval(A.calTm); WL.soltar(); A.vista = 'preparar'; render(); break;
+    case 'reGuardar': {
+      const f = A.tmp.fallo; if (!f) break;
+      if (window.showDirectoryPicker) await DIR.elegir();
+      const w = await guardarEnCarpeta(f.id, false);
+      if (w.ok) { A.tmp.guardada = 'Guardada en la carpeta: ' + w.nombre; A.tmp.fallo = null; A.vista = 'listo'; }
+      else A.tmp.fallo = Object.assign({}, f, { motivo: w.motivo, det: w.det || '' });
+      render(); break;
+    }
+    case 'descFallo': { const f = A.tmp.fallo, s = f && A.ses.find(z => z.id === f.id); if (s) descargar(f.nombre, JSON.stringify(s)); A.tmp.guardada = 'Descargada: ' + (f ? f.nombre : '') + ' (Descargas). En el Historial queda «Guardar en la carpeta».'; A.tmp.fallo = null; A.vista = 'listo'; render(); break; }
+    case 'falloSeguir': A.tmp.guardada = 'Guardada solo en el teléfono. En el Historial queda «Guardar en la carpeta».'; A.tmp.fallo = null; A.vista = 'listo'; render(); break;
+    case 'guardarDir': if (!A.dir.h) { aviso('Primero elige la carpeta de sesiones (Ajustes → Carpetas).', 6000); break; } await guardarEnCarpeta(x, true); render(); break;
     case 'quitarE': if (confirm('¿Quitar el enfriamiento ' + x + '? Se borra ese tipo 2 y la sesión se recalcula.')) { A.tmp.nota = ($('fNota') || {}).value || A.tmp.nota; SES.quitarEnfr(+x); render(); } break;
     case 'dolor': A.tmp.nota = ($('fNota') || {}).value || A.tmp.nota; A.tmp.dolor = +x; render(); break;
     case 'guardarSes': b.disabled = true; await SES.guardar({ dolor: A.tmp.dolor, nota: (($('fNota') || {}).value || '').trim() }); break;
@@ -2104,6 +2212,7 @@ const nomPerm = { granted: 'concedido', prompt: 'preguntar', denied: 'negado', '
     A.desc = new Set((await DB.get('kv', 'descartadas')) || []);
     A.permLog = (await DB.get('kv', 'permLog')) || [];
     A.dolorDia = (await DB.get('kv', 'dolorDia')) || null; A.dolorNoche = (await DB.get('kv', 'dolorNoche')) || null;
+    A.calFallo = (await DB.get('kv', 'calFallo')) || null; A.calFallos = (await DB.get('kv', 'calFallos')) || [];
     A.pc = (await DB.get('kv', 'pc')) || null; A.fh = (await DB.get('kv', 'frasesHitos')) || {}; A.hv = new Set((await DB.get('kv', 'hitosVistos')) || []);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     try { if ('speechSynthesis' in window) speechSynthesis.getVoices(); } catch (e) { }
